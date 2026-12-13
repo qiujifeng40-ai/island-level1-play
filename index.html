@@ -1,0 +1,3461 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#58cded">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="icon" href="data:,">
+  <title>第一关 · 海岛试玩</title>
+  <style>
+    * { box-sizing: border-box; touch-action: none; -webkit-touch-callout: none; user-select: none; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; background: #64d6f6; }
+    canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; outline: 0; }
+    canvas:focus-visible { outline: 3px solid #ffce45; outline-offset: -3px; }
+    #notice { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 78%; text-align: center; color: #123848; font: bold 18px/1.6 sans-serif; }
+    #safe { position: fixed; visibility: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+    #state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <canvas id="play" tabindex="0" role="application" aria-label="第一关。向山顶红旗前进。摇杆或方向键移动，空格跳跃，J 攻击，E 骑乘，Esc 暂停。"></canvas>
+  <div id="safe"></div>
+  <div role="status" aria-live="polite" id="state"></div>
+  <div id="notice">正在生成小岛…<noscript>请启用 JavaScript 试玩。</noscript></div>
+  <script>
+  (() => {
+  'use strict'
+  const factories = {
+'./art': function(module, require) {
+'use strict'
+
+// Hand-drawn canvas symbols shared by the WeChat and browser HUDs.
+const { PI, sin, cos } = Math
+const TAU = 2 * PI
+const white = '#fffdf2', navy = '#143653'
+function art(c) {
+  function local(x, y, k, fn, rotation = 0) {
+    c.save()
+    c.translate(x, y)
+    if (rotation) c.rotate(rotation)
+    if (k !== 1) c.scale(k, k)
+    fn()
+    c.restore()
+  }
+  function grad(y1, y2, ...colors) {
+    const g = c.createLinearGradient(0, y1, 0, y2)
+    colors.forEach((col, i) => g.addColorStop(i / (colors.length - 1), col))
+    return g
+  }
+  function paint(fill, stroke, width = 1) {
+    if (fill) { c.fillStyle = fill; c.fill() }
+    if (stroke) { c.strokeStyle = stroke; c.lineWidth = width; c.stroke() }
+  }
+  function circle(x, y, r, fill, stroke, width) {
+    c.beginPath()
+    c.arc(x, y, r, 0, TAU)
+    paint(fill, stroke, width)
+  }
+  function ellipse(x, y, rx, ry, fill, rotation = 0, edge, w) {
+    local(x, y, 1, () => {
+      c.scale(1, ry / rx)
+      circle(0, 0, rx, fill, edge, w)
+    }, rotation)
+  }
+  function round(x, y, w, h, r, fill, stroke, line) {
+    r = Math.min(r, w * 0.5, h * 0.5)
+    c.beginPath()
+    c.moveTo(x + r, y)
+    c.lineTo(x + w - r, y)
+    c.quadraticCurveTo(x + w, y, x + w, y + r)
+    c.lineTo(x + w, y + h - r)
+    c.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
+    c.lineTo(x + r, y + h)
+    c.quadraticCurveTo(x, y + h, x, y + h - r)
+    c.lineTo(x, y + r)
+    c.quadraticCurveTo(x, y, x + r, y)
+    c.closePath()
+    paint(fill, stroke, line)
+  }
+  function path(points, fill, edge, width) {
+    c.beginPath()
+    c.moveTo(points[0], points[1])
+    for (let i = 2; i < points.length; i += 2) c.lineTo(points[i], points[i + 1])
+    if (fill) c.closePath()
+    paint(fill, edge, width)
+  }
+  function text(str, x, y, size, color, align = 'center', outline, thick = 3, weight = 800) {
+    c.font = weight + ' ' + size + 'px "Trebuchet MS", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif'
+    c.textAlign = align
+    c.textBaseline = 'middle'
+    if (outline) {
+      c.strokeStyle = outline
+      c.lineWidth = thick
+      c.strokeText(str, x, y)
+    }
+    c.fillStyle = color
+    c.fillText(str, x, y)
+  }
+  function star(x, y, r, color, edge, w) {
+    const p = []
+    for (let i = 0; i < 10; i++) {
+      const a = i * PI / 5, k = i % 2 ? 0.52 : 1
+      p.push(x + r * k * sin(a), y - r * k * cos(a))
+    }
+    path(p, color, edge, w)
+  }
+  function fruit() {
+    ellipse(0, 1.35, 10.4, 10.28, grad(-9, 11, '#ff86a0', '#ff3347', '#ff9b20'), -0.11, '#753122', 1.12)
+    ellipse(-4.74, -2.4, 1.67, 3.16, '#fff6e9', 0.57)
+    circle(-1.53, -5.27, 0.79, white)
+    path([-0.17, -7.38, -0.98, -13.74], null, '#7c4521', 1.88)
+    ellipse(4.6, -10.79, 6.34, 3.14, '#73dc35', -0.49, '#206830', 1.13)
+    ellipse(-5.09, -10.69, 5.28, 2.77, '#37c958', 0.39, '#206830', 1)
+    path([1, -8.62, 7, -11.84], null, '#e0ff73', 0.82)
+  }
+  function avatar() {
+    const dark = '#632520', brown = '#8d3521', light = '#fff3d9'
+    circle(0, 0, 25.9, grad(-26, 26, '#ffdb56', '#ff9717'), navy, 2.8)
+    circle(0, 0, 27.3, null, white, 1.7)
+    for (const s of [-1, 1]) {
+      local(s * 14, -13.5, 1, () => {
+        ellipse(0, 0, 6.69, 9.76, dark, 0, white, 1.56)
+        ellipse(0, 0, 4.74, 7.74, '#fff3db')
+        ellipse(0, 0.56, 3.26, 5.68, '#ff9786')
+      }, s * 0.69)
+    }
+    ellipse(0, 17.23, 12.17, 6.27, '#0ac5bc', 0, '#09506c', 1.44)
+    ellipse(0, 1, 20.6, 17.57, grad(-17, 15, '#ff9833', '#e4441a'), 0, dark, 1.46)
+    ellipse(0, 10.22, 13.8, 8.47, light)
+    for (const s of [-1, 1]) {
+      ellipse(s * 12.2, 7.4, 8.74, 5.67, light, -s * 0.28)
+      ellipse(s * 8.41, 4.02, 5.31, 6.58, brown, s * 0.34)
+      ellipse(s * 8.19, 3.86, 2.55, 3.58, '#231c32')
+      circle(s * 8.17 - 0.9, 2.59, 0.95, 'white')
+      ellipse(s * 14.61, 7.63, 2.63, 1.49, '#ff9181')
+    }
+    ellipse(0, 12.31, 2.89, 2.35, dark)
+    ellipse(0, 13.48, 1.75, 0.94, '#ff827e')
+    ellipse(0, 8.44, 7.41, 3.69, 'white')
+    ellipse(0, 7.39, 3.03, 2.03, '#322231')
+    path([-20, -9, 20, -9], null, brown, 4.48)
+    path([-5, -9, 5, -9], null, '#ffc033', 2.48)
+    for (const s of [-1, 1]) {
+      circle(s * 8.78, -10, 7.63, '#ffcc46', dark, 1.24)
+      circle(s * 8.78, -10, 5.72, grad(-16, -5, '#26e8f9', '#125893', '#0b324e'), '#713c29', 0.87)
+      ellipse(s * 8.78 - 1.83, -12.3, 1.08, 2.36, '#ddffff', 0.77)
+    }
+  }
+  function bolt() {
+    path([1.5, -9.2, 6.4, -9.2, 2.16, -1.8, 6.43, -1.8, -3.97, 9.87, -1.42, 2, -6.6, 2],
+      '#ffcc27', '#fff194', 1)
+  }
+  function flag() {
+    path([-6.7, 10, -6.7, -10], null, '#ffeeb3', 2.4)
+    circle(-6.7, -10.6, 1.82, '#ffcc2e')
+    c.beginPath()
+    c.moveTo(-5.7, -8.71)
+    c.bezierCurveTo(0, -12.51, 4.4, -6.34, 10.41, -8.72)
+    c.lineTo(10.41, 2.63)
+    c.bezierCurveTo(5.83, 4.76, 0.43, -0.2, -5.7, 2.58)
+    c.closePath()
+    paint('#ff4547', '#fff0ca', 1.33)
+    star(1.5, -3.6, 3.53, '#ffe767')
+  }
+  function sound(on) {
+    path([-10, -3.68, -5.68, -3.68, 0.81, -9, 0.81, 9, -5.68, 3.68, -10, 3.68], white, white, 1.12)
+    if (on) {
+      for (const r of [6.28, 10.4]) {
+        c.beginPath()
+        c.arc(0, 0, r, -0.855, 0.855)
+        paint(null, white, 2.39)
+      }
+    } else {
+      path([5.47, -3.59, 12.51, 3.45], null, white, 2.44)
+      path([5.47, 3.45, 12.51, -3.59], null, white, 2.44)
+    }
+  }
+  function pause() {
+    for (const s of [-1, 1]) round(s * 4.62 - 2.67, -8.38, 5.34, 16.76, 1.58, white)
+  }
+  function jump() {
+    path([-15, -0.85, 0, -14.5, 15, -0.85, 7.41, -0.85, 7.41, 4.31, 0, -1.57,
+      -7.41, 4.31, -7.41, -0.85], white, white, 1.84)
+    path([-10.22, 12.6, 0, 4.51, 10.22, 12.6], null, white, 4.41)
+  }
+  function fist() {
+    local(0, 0, 1, () => {
+      round(-11.58, -6.17, 22.61, 17.09, 4.88, white)
+      for (let i = 0; i < 4; i++) {
+        const y = [-10.21, -13.2, -12.07, -8.62][i]
+        round(i * 6.07 - 12, y, 5.45, -y, 2.34, white)
+      }
+      path([-6.33, -9.34, -6.33, -5.58], null, '#ee7026', 1.45)
+      path([-0.3, -10.83, -0.3, -5.09], null, '#ee7026', 1.45)
+      path([5.65, -8.64, 5.65, -4.01], null, '#ee7026', 1.45)
+      round(-9.26, 10.32, 18.05, 4.73, 1.67, white)
+      local(9.54, 1.5, 1, () => round(-6.4, -3.98, 12.8, 7.76, 3.4, white, '#ef7421', 1.67), -0.85)
+    }, 0.65)
+    path([-15.5, -4.66, -20.28, -5.66], null, white, 2.48)
+    path([-12.82, -10.42, -15.7, -13.85], null, white, 2.48)
+    path([9.87, -12.7, 11.09, -16.94], null, white, 2.48)
+  }
+  function dino() {
+    c.beginPath()
+    c.moveTo(-11.86, 10.48)
+    c.lineTo(-9.12, 4.16)
+    c.lineTo(-14.41, 2.66)
+    c.lineTo(-10.62, -1.75)
+    c.lineTo(-14.28, -5.78)
+    c.lineTo(-8.38, -6.54)
+    c.lineTo(-9.34, -11.7)
+    c.lineTo(-3.21, -10.15)
+    c.lineTo(-0.19, -14.1)
+    c.lineTo(3.1, -9.66)
+    c.quadraticCurveTo(8.88, -8.93, 9.64, -3.56)
+    c.quadraticCurveTo(16.57, -3.19, 16.32, 2.55)
+    c.quadraticCurveTo(15.75, 8.82, 5.42, 7.63)
+    c.lineTo(4.47, 10.48)
+    c.closePath()
+    paint(white, white, 1.19)
+    circle(3.81, -3.26, 1.98, '#08796e')
+    circle(12.45, 0.71, 0.97, '#08796e')
+    path([6, 3.29, 8.85, 4.13, 14.41, 3.65], null, '#118b70', 1.3)
+    circle(-5.33, 0.09, 1.5, '#49c9a0')
+    circle(-3.1, 3.85, 1.12, '#49c9a0')
+  }
+  function splash() {
+    c.beginPath()
+    c.moveTo(3.5, -16.75)
+    c.bezierCurveTo(2.52, -5.98, 12.6, -2.51, 10.65, 6.23)
+    c.bezierCurveTo(7.87, 19.42, -13.82, 14.6, -11.02, 2.3)
+    c.quadraticCurveTo(-10.01, -3.83, 3.5, -16.75)
+    paint(white, white, 1)
+    ellipse(-5.35, 3.57, 1.97, 4.12, '#2bb8dd', -0.34)
+    circle(15, -5.2, 2.82, white)
+    circle(-12.66, -9.88, 2.29, white)
+  }
+  function gamepad() {
+    round(-11, -6.4, 22, 12.8, 6.1, '#ffde7c')
+    for (const s of [-1, 1]) ellipse(7.4 * s, 2.29, 3.99, 6.57, '#ffde7c', -0.32 * s)
+    path([-7.43, 0, -2.34, 0], null, navy, 1.71)
+    path([-4.91, -2.47, -4.91, 2.47], null, navy, 1.71)
+    circle(3.35, 0.61, 1.27, navy)
+    circle(6.95, -1.57, 1.27, navy)
+  }
+  return { local, grad, circle, ellipse, round, path, text, star,
+    fruit, avatar, bolt, flag, sound, pause, jump, fist, dino, splash, gamepad }
+}
+module.exports = { art, white, navy }
+
+},
+'./audio': function(module, require) {
+'use strict'
+
+const { TAU, randomSource } = require('./island')
+
+// Per-event envelopes, in seconds and hertz. Synthesis is local and lazy.
+// Each row represents delay, duration, initial/final frequency, level, noise.
+const effects = {
+  fruit: [[0, 0.092, 740, 983, 0.123], [0.069, 0.193, 1320, 1378, 0.091]],
+  spin: [[0, 0.185, 274, 85, 0.061, 0.51], [0.019, 0.12, 626, 219, 0.027, 0.48]],
+  jump: [[0, 0.185, 346, 732, 0.102], [0.048, 0.162, 692, 1464, 0.024]],
+  hatch: [[0, 0.118, 450, 140, 0.133, 0.65], [0.04, 0.154, 414, 982, 0.125],
+    [0.156, 0.213, 987, 1012, 0.119], [0.245, 0.257, 1474, 1484, 0.083]],
+  ride: [[0, 0.171, 322, 581, 0.109], [0.08, 0.172, 577, 867, 0.113], [0.18, 0.223, 881, 886, 0.082]],
+  off: [[0, 0.18, 805, 432, 0.069]],
+  splash: [[0, 0.19, 338, 1196, 0.078, 0.16], [0.059, 0.109, 324, 692, 0.065]],
+  block: [[0, 0.241, 131, 64, 0.173, 0.34], [0.04, 0.398, 990, 995, 0.122], [0.086, 0.363, 1318, 1320, 0.072]],
+  hit: [[0, 0.109, 182, 65, 0.148, 0.38]],
+  damage: [[0, 0.238, 200, 54, 0.207, 0.27], [0.05, 0.218, 123, 88, 0.113]],
+  low: [[0, 0.181, 324, 285, 0.111], [0.23, 0.23, 324, 285, 0.096]],
+  defeat: [[0, 0.121, 643, 119, 0.119, 0.195], [0.04, 0.148, 345, 875, 0.07]],
+  lost: [[0, 0.32, 468, 422, 0.117], [0.23, 0.26, 330, 294, 0.12], [0.48, 0.53, 238, 145, 0.13]],
+  won: [[0, 0.17, 520, 524, 0.114], [0.112, 0.212, 659, 665, 0.11], [0.19, 0.27, 783, 791, 0.103],
+    [0.34, 0.58, 1174, 1176, 0.086], [0.34, 0.64, 784, 788, 0.096], [0.34, 0.74, 522, 525, 0.1]],
+  click: [[0, 0.081, 623, 434, 0.077]]
+}
+function synth(ctx, id) {
+  const rate = ctx.sampleRate || 44100, random = randomSource(14)
+  const notes = effects[id]
+  const length = Math.ceil(rate * Math.max(...notes.map(n => n[0] + n[1]))) + 1
+  const buf = ctx.createBuffer(1, length, rate)
+  const samples = buf.getChannelData(0)
+  for (const [offset, dur, a, b, level, rough = 0] of notes) {
+    const start = Math.floor(offset * rate)
+    for (let i = 0; i < dur * rate; i++) {
+      const t = i / rate, k = t / dur
+      const phase = TAU * t * (a + (b - a) * 0.5 * k)
+      const envelope = Math.min(1, t * 171) * (1 - k) ** 1.62
+      const voice = Math.sin(phase) + 0.118 * Math.sin(phase * 2.006)
+      samples[start + i] += envelope * level * (voice * (1 - rough) + rough * (random() * 2 - 1))
+    }
+  }
+  return buf
+}
+function createAudio(makeContext) {
+  let ctx = null, enabled = !!makeContext
+  const banks = {}
+  function start() {
+    if (!enabled) return
+    try {
+      if (!ctx) ctx = makeContext()
+      if (ctx.state === 'suspended' && ctx.resume) {
+        const resume = ctx.resume()
+        if (resume && resume.catch) resume.catch(() => {})
+      }
+    } catch (_) { enabled = false }
+  }
+  function play(id) {
+    if (!enabled || !ctx || !effects[id]) return
+    try {
+      if (!banks[id]) banks[id] = synth(ctx, id)
+      const source = ctx.createBufferSource()
+      source.buffer = banks[id]
+      source.connect(ctx.destination)
+      source.start(0)
+    } catch (_) { enabled = false }
+  }
+  function toggle() {
+    enabled = !enabled && !!makeContext
+    if (enabled) { start(); play('click') }
+  }
+  return { start, play, toggle, get enabled() { return enabled } }
+}
+module.exports = { createAudio }
+
+},
+'./camera': function(module, require) {
+'use strict'
+
+const { ground, bounds, mix, clamp } = require('./island')
+const { pose, dot } = require('./mesh')
+const { sin, cos, exp, tan, PI, max } = Math
+
+function newCamera() {
+  return { x: 0, z: 0, y: ground(0, 0), yaw: 0, tilt: 0, rise: 0, pull: 0, snap: false }
+}
+function follow(cam, w, dt, aspect) {
+  const p = w.player
+  cam.x = mix(cam.x, p.x, 1 - exp(-dt * 12))
+  cam.z = mix(cam.z, p.z, 1 - exp(-dt * 13))
+  // Only a fraction of the vertical jump reaches the camera.
+  const floor = ground(p.x, p.z)
+  const target = floor + (p.y - floor) * 0.37
+  cam.y = mix(cam.y, target, 1 - exp(-dt * 7.6))
+  cam.pull = mix(cam.pull, p.riding ? 1 : 0, 1 - exp(-dt * 5.5))
+  if (cam.snap) {
+    cam.yaw = Math.atan2(sin(cam.yaw), cos(cam.yaw)) * exp(-dt * 10)
+    cam.tilt *= exp(-dt * 10)
+    if (Math.abs(cam.yaw) + Math.abs(cam.tilt) < 0.004) {
+      cam.yaw = cam.tilt = 0
+      cam.snap = false
+    }
+  }
+  const a = cam.yaw, s = sin(a), c = cos(a)
+  const narrow = clamp(1.56 - aspect, 0, 0.9)
+  const distance = 5.32 + cam.pull * 1.14 + narrow * 1.37
+  const pitch = 0.271 + cam.tilt
+  const height = 3.09 + cam.pull * 0.89 + narrow * 0.68 + cam.tilt * distance
+  const eyeX = cam.x - s * distance, eyeZ = cam.z - c * distance
+  let lift = 0
+  for (let k = 0.25; k < 1.02; k += 0.12) {
+    const x = cam.x - s * distance * k, z = cam.z - c * distance * k
+    const b = bounds(z)
+    if (x > b[0] && x < b[1] && z > -8 && z < 86) {
+      const safe = (ground(x, z) + 0.47 - cam.y - 0.85 * (1 - k)) / k
+      lift = max(lift, safe - height)
+    }
+  }
+  cam.rise = mix(cam.rise, lift, 1 - exp(-dt * 14))
+  const look = pitch + cam.rise / distance * 0.81
+  const cp = cos(look), sp = sin(look)
+  const eye = [eyeX, cam.y + height + cam.rise, eyeZ]
+  const right = [c, 0, -s], up = [s * sp, cp, c * sp], dir = [s * cp, -sp, c * cp]
+  const fy = 1 / tan((51.5 + 2.9 * cam.pull + narrow * 8) * PI / 360)
+  const fx = fy / aspect, near = 0.86, far = 185
+  const za = (far + near) / (far - near), zb = -2 * far * near / (far - near)
+  const view = []
+  for (let i = 0; i < 3; i++) view.push(fx * right[i], fy * up[i], za * dir[i], dir[i])
+  const d = -dot(eye, dir)
+  view.push(-fx * dot(eye, right), -fy * dot(eye, up), za * d + zb, d)
+  return { eye, right, up, dir, fx, fy, view, yaw: a, pitch: look,
+    focus: [cam.x + s * 3, cam.y, cam.z + c * 3], player: p }
+}
+function project(camera, x, y, z) {
+  const m = camera.view
+  const depth = m[3] * x + m[7] * y + m[11] * z + m[15]
+  const u = m[0] * x + m[4] * y + m[8] * z + m[12]
+  const v = m[1] * x + m[5] * y + m[9] * z + m[13]
+  return { x: 0.5 + 0.5 * u / max(0.001, depth), y: 0.5 - 0.5 * v / max(0.001, depth), depth }
+}
+module.exports = { newCamera, follow, project }
+
+},
+'./cast': function(module, require) {
+'use strict'
+
+const { sin, cos, PI, abs, max, min } = Math
+const { TAU, clamp, ground, smooth, mix } = require('./island')
+const { angle } = require('./world')
+const { pose, combine, mesh } = require('./mesh')
+const models = require('./models')
+const { project } = require('./camera')
+
+function createCast(renderer) {
+  const shapes = {}
+  for (const key of Object.keys(models)) {
+    shapes[key] = renderer.upload(mesh(b => {
+      b.detail = key === 'heroHead' ? 0.87 : 0.81
+      models[key](b)
+    }))
+  }
+  for (const id of ['fruit', 'plum', 'crab', 'flier', 'claw', 'wing']) {
+    shapes[id + 'Far'] = renderer.upload(mesh(b => {
+      b.detail = 0.48
+      models[id](b)
+    }))
+  }
+  shapes.blink = renderer.upload(mesh(b => { b.detail = 0.87; models.heroHead(b, true) }))
+  const submit = renderer.submit
+  function part(root, name, local, flash = 0, shadow = true) {
+    submit(shapes[name], combine(root, local), shadow, flash)
+  }
+  function hero(w, t) {
+    const p = w.player
+    const ready = w.phase === 'ready', riding = p.riding
+    const run = p.run, air = !p.grounded
+    const gait = sin(p.stride) * run
+    const land = sin(p.land / 0.17 * PI)
+    const bounce = (abs(sin(p.stride)) * (riding ? 0.087 : 0.083) - 0.015) * run
+    const breathe = cos(t * 3.1) * 0.017
+    const rise = air ? 0 : bounce - land * 0.086
+    const hop = p.mount / 0.32
+    const lift = riding ? 0.76 * (1 - hop) + 0.61 * sin(hop * PI) : 0
+    const spin = riding ? 0 : sin(p.attack / 0.32 * PI)
+    const yaw = p.yaw + (riding ? 0 : TAU * (1 - p.attack / 0.32))
+    const root = pose(p.x, p.y + lift, p.z, yaw, 0, 0, riding ? 0.9 : 1)
+    const poseY = rise + breathe
+    const tint = p.invulnerable > 0 ? 0.46 * max(0, sin(t * 21)) : 0
+    const limb = (name, m) => part(root, name, m, tint)
+    const pitch = 0.12 * run + (p.hit ? -0.26 : 0)
+    limb('heroBody', pose(0, 0.612 + poseY, 0, 0, pitch, -0.096 * gait))
+    for (const s of [-1, 1]) {
+      const thigh = air ? -s * 0.56 : -s * gait * 0.79
+      limb('heroLeg', pose((riding ? 0.344 : 0.149) * s, 0.432 + rise, 0, riding ? s * 0.34 : 0,
+        riding ? -0.87 : thigh, riding ? 0.78 * s : 0.043 * s))
+      const swing = riding ? -1.06 : s * gait * 0.79 - 0.083 + 0.07 * sin(t * 3)
+      const stretch = air ? 1.17 : 0.225 + spin * 1.27 + 0.19 * run
+      limb('heroArm', pose(0.316 * s, 0.751 + poseY - s * gait * 0.03, 0.026, 0, swing, s * stretch))
+    }
+    const glance = ready ? 0.12 * sin(t * 1.79) + 0.145 : 0.025 * gait
+    limb((t + 0.3) % 3.81 < 0.127 ? 'blink' : 'heroHead', pose(0, 1.264 + poseY * 1.19,
+      0.02 + 0.054 * run, glance, ready ? -0.165 : pitch * 0.68, (ready ? -0.08 + 0.039 * sin(2 * t) : 0) - gait * 0.071))
+    limb('scarf', pose(0.249, 0.875 + poseY, -0.215, 0.32 + run * 0.68, 0, 0.25 * sin(t * 5) + run * 0.37))
+    limb('tail', pose(0.025, 0.437 + poseY, -0.121, 0.092 + 0.27 * sin(t * 2.87), 0.07 + sin(t * 4.27) * 0.132 + gait * 0.087, 0, riding ? 0.72 : 1))
+  }
+  function soft(name, obj, r) {
+    const floor = ground(obj.x, obj.z)
+    const h = (x, z) => clamp(ground(x, z) - floor, -0.06, 0.06) * 5
+    const m = pose(obj.x, floor + 0.023, obj.z, 0, -h(obj.x, obj.z + 0.2), h(obj.x + 0.2, obj.z), r)
+    submit(shapes[name], m, false, 0, true)
+  }
+
+  function dinosaur(w, t) {
+    const d = w.dino, p = w.player
+    const moving = p.riding
+    const run = moving ? p.run : 0
+    const air = moving && !p.grounded
+    const swell = d.hatch > 0 && !moving ? 0.2 + 0.8 * (1 - (d.hatch / 0.46) ** 3) + sin(d.hatch * 14) * 0.09 : 1
+    const from = moving && p.mount > 0 ? d.from : null
+    const k = smooth(0, 0.32, p.mount)
+    const pos = from ? {
+      x: mix(d.x, from.x, k), y: mix(d.y, from.y, k), z: mix(d.z, from.z, k),
+      yaw: d.yaw + angle(from.yaw - d.yaw) * k
+    } : d
+    const root = pose(pos.x, pos.y, pos.z, pos.yaw, 0, 0, swell)
+    const bounce = air ? 0 : abs(sin(p.stride)) * run * 0.092
+    const y = 0.743 + bounce + 0.026 * cos(t * 3.37)
+    const push = moving ? sin(p.attack * PI / 0.25) : 0
+    part(root, 'dinoBody', pose(0, y, 0))
+    part(root, 'dinoHead', pose(0, y + 0.539 - push * 0.08, 0.883 - push * 0.11,
+      0.079 * cos(t * 2.49), -0.11 + 0.048 * sin(t * 2.72) + push * 0.19, 0.04 * sin(t * 3.84)))
+    part(root, 'dinoTail', pose(0, y, -0.49, 0.37 * sin(t * 3.38) + run * 0.22 * cos(p.stride), sin(t * 2.15) * 0.14))
+    for (const s of [-1, 1]) for (const z of [-1, 1]) {
+      const swing = air ? z * 0.58 : s * z * run * 0.68 * sin(p.stride)
+      part(root, 'dinoLeg', pose(s * 0.366, 0.561 + bounce * 0.33, z * 0.439 - 0.056, 0, swing, s * 0.08))
+    }
+    soft('shadow', pos, 0.96)
+  }
+
+  function enemy(e, t, near) {
+    const pos = e.hp ? 1 : e.death / 0.28
+    const rise = e.hp ? 0 : sin(PI * pos) * 0.68
+    const root = pose(e.x, e.y + e.lift + rise, e.z, e.yaw, 0, 2.1 * (1 - pos), pos)
+    const draw = (name, m) => part(root, !near && shapes[name + 'Far'] ? name + 'Far' : name, m, e.hurt > 0 ? 0.68 : 0, near)
+    const gait = sin(e.stride + e.phase)
+    if (e.type === 0) {
+      const hop = abs(sin(t * 4.77 + e.phase)) * 0.11
+      draw('plum', pose(0, 0.496 + hop, 0, 0, 0.061 * cos(t * 9.5 + e.phase), 0.1 * gait))
+      for (const s of [-1, 1]) draw('plumFoot', pose(0.193 * s, 0.129 + hop * 0.49, 0.027 + 0.124 * s * gait))
+    } else if (e.type === 1) {
+      draw('crab', pose(0, 0.4, 0, 0, 0, 0.055 * gait))
+      for (const s of [-1, 1]) {
+        draw('claw', pose(0.53 * s, 0.49 + 0.077 * cos(t * 5 + s), 0.325, 0, 0, -s * 0.4))
+      }
+    } else {
+      draw('flier', pose(0, 0.528, 0, 0, 0.12, gait * 0.16))
+      for (const s of [-1, 1]) draw('wing', pose(s * 0.26, 0.736, 0, s > 0 ? 0 : PI, 0, 0.29 + 0.66 * sin(t * 24)))
+    }
+    if (near) soft('shadow', e, 0.638)
+  }
+  function stars(cam, obj, h, r, t, count) {
+    for (let i = 0; i < count; i++) {
+      const a = t * 1.37 + i * 2.42
+      const scale = max(0, cos(a * 2.65)) * (r * 0.164)
+      if (scale < 0.02) continue
+      const p = pose(obj.x + r * cos(a), obj.y + h + sin(t * 2.57 + i * 4.73) * r * 0.72,
+        obj.z + sin(a) * r, cam.yaw, -cam.pitch, 0.23, scale)
+      submit(shapes.twinkle, p, false)
+    }
+  }
+  const particles = [0xfff4e2, 0xffc933, 0x22e4de, 0xfb6f5a, 0xf4fff6].map(color =>
+    renderer.upload(mesh(b => b.mat(2, () => b.ell(0, 0, 0, 1, 1.42, 0.74, color, 5, 3, true)))))
+  return (camera, w) => {
+    const t = w.t, p = w.player
+    const visible = (o, far = 34) => {
+      const a = project(camera, o.x, o.y + 0.63, o.z)
+      return a.depth > 0.84 && a.depth < far && a.x > -0.28 && a.x < 1.28
+    }
+    if (visible(w.egg)) {
+      submit(shapes.nest, pose(w.egg.x, w.egg.y, w.egg.z), true)
+      if (!w.egg.broken) {
+        const e = w.egg
+        submit(shapes.shell, pose(e.x, e.y + 1.017 + sin(t * 2) * 0.038, e.z, sin(t) * 0.13, 0, 0.037 * sin(t * 3.74)))
+        soft('glow', e, 1.43)
+        stars(camera, e, 1.21, 0.967, t, 9)
+      }
+    }
+    for (const f of w.fruits) {
+      if (f.eaten || !visible(f, 30)) continue
+      const a = t * 3.61 + f.phase
+      const y = f.y + 0.658 + 0.068 * sin(a) + 0.65 * sin(f.rise * PI / 0.34)
+      const near = abs(f.z - p.z) < 9.5
+      submit(near ? shapes.fruit : shapes.fruitFar, pose(f.x, y, f.z, 0.472 * cos(a * 0.52), 0, 0.12 * sin(a * 0.57)), near)
+      if (near) {
+        soft('shadow', f, 0.356)
+        stars(camera, f, y - f.y, 0.427, t + f.phase, 3)
+      }
+    }
+    for (const e of w.enemies) {
+      if ((e.hp > 0 || e.death > 0) && visible(e)) enemy(e, t, abs(e.z - p.z) < 9)
+    }
+    if (w.dino && visible(w.dino)) dinosaur(w, t)
+    hero(w, t)
+    if (!p.riding) {
+      soft('shadow', p, 0.679)
+      if (p.attack > 0) {
+        const k = 1 - p.attack / 0.32, r = 0.2 + sin(k * PI) * 1.05
+        submit(shapes.swoosh, pose(p.x, p.y + 0.49, p.z, p.yaw - k * 8.4, 0.139, 0.07, r), false)
+      }
+    }
+    for (const q of w.projectiles) {
+      submit(shapes.surge, pose(q.x, q.y, q.z, Math.atan2(q.vx, q.vz), -Math.atan(q.vy / 16.8), t * 8), false)
+    }
+    for (const q of w.particles) {
+      const k = q.size * min(1, q.life * 5)
+      const i = q.color === 0x1ee7d2 || q.color === 0x99fff1 || q.color === 0x32edc5 ? 2 :
+        (q.color & 255) < 85 ? 1 : ((q.color >>> 8) & 255) < 165 ? 3 : 0
+      submit(particles[i], pose(q.x, q.y, q.z, q.a, t * 9.43, q.a + t * 7, k), false)
+    }
+  }
+}
+module.exports = { createCast }
+
+},
+'./controls': function(module, require) {
+'use strict'
+
+const { clamp } = require('./island')
+const { cos, sin, hypot, max, min } = Math
+
+// Both input and 2D painting use these logical coordinates, independently of DPR.
+function layout(view) {
+  const portrait = view.width < view.height * 0.86
+  const k = min(1.76, view.width / (portrait ? 390 : 728), view.height / 390)
+  const w = view.width / k, h = view.height / k
+  const safe = view.safe || {}
+  const l = max(15, (safe.left || 0) / k + 5)
+  const r = w - max(15, (safe.right || 0) / k + 5)
+  const top = max(12, (safe.top || 0) / k + 3)
+  const bottom = h - max(15, (safe.bottom || 0) / k + 5)
+  const compact = w < 648, tight = w < 465, fruitBelow = r - l < 692
+  const center = (l + r) / 2
+  const capsule = view.menu
+  let px = r - 20, py = top + 21
+  if (capsule && capsule.bottom > 0 && capsule.left / k < r && capsule.bottom / k > py - 21) {
+    const end = capsule.left / k - 7
+    if (end - 93 > center + 83) px = end - 19
+    else py = capsule.bottom / k + 26
+  }
+  const circle = (x, y, radius) => ({ x, y, r: radius })
+  const panel = { x: w / 2, y: h / 2, w: 344, h: 247 }
+  return {
+    w, h, k, l, r, top, bottom, center, portrait, compact, tight, fruitBelow, panel,
+    pause: circle(px, py, 19), sound: circle(px - 48, py, 19),
+    target: { x: center, y: top + (compact ? 85 : 20), w: 126, h: 42 },
+    stick: circle(l + (tight ? 58 : 69), bottom - 64, tight ? 54 : 59),
+    attack: circle(r - 129, bottom - 43, 42),
+    jump: circle(r - 40, bottom - 63, 38),
+    ride: circle(r - 109, bottom - 127, 31),
+    resume: { x: w / 2 + 65, y: h / 2 + 79, w: 143, h: 45 },
+    restart: { x: w / 2 - 82, y: h / 2 + 79, w: 109, h: 45 },
+    retry: { x: w / 2, y: h / 2 + 79, w: 189, h: 46 }
+  }
+}
+function contains(b, x, y, pad = 0) {
+  if (b.r) return hypot(x - b.x, y - b.y) <= b.r + pad
+  return Math.abs(x - b.x) <= b.w / 2 + pad && Math.abs(y - b.y) <= b.h / 2 + pad
+}
+
+const bindings = {
+  KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down',
+  KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
+  KeyJ: 'attack', Space: 'jump', KeyE: 'ride', KeyC: 'center',
+  KeyQ: 'turnLeft', KeyR: 'turnRight', KeyM: 'sound', Escape: 'pause',
+  KeyP: 'pause', Enter: 'enter'
+}
+function controls(game) {
+  const fingers = new Map(), keys = new Set()
+  let stick = null, orbit = null
+  let edges = {}
+  const pad = { x: 0, y: 0 }
+  function clear() {
+    fingers.clear()
+    keys.clear()
+    stick = orbit = null
+    pad.x = pad.y = 0
+    edges = {}
+  }
+  function action(a) {
+    if (a === 'sound') game.audio.toggle()
+    else if (a === 'retry' || a === 'restart') game.restart()
+    else if (a === 'resume' || a === 'pause') game.pause()
+    else if (a === 'center') game.cam.snap = true
+    else if (!game.paused && !game.ended()) edges[a] = true
+  }
+  function pressed(a) {
+    for (const code of keys) if (bindings[code] === a) return true
+    for (const finger of fingers.values()) if (finger.key === a) return true
+    return false
+  }
+  function key(code, down) {
+    const a = bindings[code]
+    if (!a) return false
+    if (!down) {
+      keys.delete(code)
+      return true
+    }
+    if (keys.has(code)) return true
+    game.audio.start()
+    if (a === 'enter') {
+      if (game.ended()) action('retry')
+      else if (game.paused) action('resume')
+    } else if (a === 'pause' || a === 'sound' || !game.paused && !game.ended()) action(a)
+    keys.add(code)
+    return true
+  }
+  function pointer(id, type, clientX, clientY) {
+    const ui = game.layout, x = clientX / ui.k, y = clientY / ui.k
+    if (type === 'down') {
+      game.audio.start()
+      if (game.paused || game.ended()) {
+        const options = game.paused ? ['resume', 'restart', 'sound'] : ['retry']
+        for (const opt of options) if (contains(ui[opt], x, y, 4)) {
+          if (!game.ended() || game.world.endTime >= 0.31) action(opt)
+          return
+        }
+        return
+      }
+      if (contains(ui.pause, x, y, 5)) return action('pause')
+      if (contains(ui.sound, x, y, 5)) return action('sound')
+      if (contains(ui.target, x, y, 3)) return action('center')
+      let best = 1.23, button = ''
+      for (const a of ['jump', 'attack', 'ride']) {
+        const b = ui[a], score = hypot(x - b.x, y - b.y) / b.r
+        if (score < best) { button = a; best = score }
+      }
+      if (button) {
+        fingers.set(id, { key: button })
+        action(button)
+      } else if (x < ui.w * 0.415 && y > ui.h * 0.4 && stick === null) {
+        const base = ui.stick
+        const local = contains(base, x, y, 12)
+        stick = id
+        fingers.set(id, { key: 'move', x: local ? base.x : x, y: local ? base.y : y })
+        drag(id, x, y)
+      } else if (orbit === null) {
+        orbit = id
+        fingers.set(id, { key: 'orbit', x, y })
+      }
+    } else if (type === 'move') drag(id, x, y)
+    else {
+      if (id === stick) { stick = null; pad.x = pad.y = 0 }
+      if (id === orbit) orbit = null
+      fingers.delete(id)
+    }
+  }
+  function drag(id, x, y) {
+    const start = fingers.get(id)
+    if (!start) return
+    const dx = x - start.x, dy = y - start.y
+    if (id === stick) {
+      const distance = hypot(dx, dy)
+      const amount = clamp((distance - 4.5) / 31, 0, 1) / max(distance, 0.1)
+      pad.x = dx * amount
+      pad.y = dy * amount
+    } else if (id === orbit) {
+      game.cam.snap = false
+      game.cam.yaw += dx * 0.0082
+      game.cam.tilt = clamp(game.cam.tilt + dy * 0.0031, -0.102, 0.27)
+      start.x = x
+      start.y = y
+    }
+  }
+  function direction() {
+    return {
+      x: pad.x + (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
+      y: pad.y + (pressed('down') ? 1 : 0) - (pressed('up') ? 1 : 0)
+    }
+  }
+  function read(dt) {
+    const input = direction()
+    const turn = (pressed('turnRight') ? 1 : 0) - (pressed('turnLeft') ? 1 : 0)
+    if (turn) {
+      game.cam.snap = false
+      game.cam.yaw += turn * dt * 2.12
+    }
+    const a = game.cam.yaw
+    const cmd = {
+      x: input.x * cos(a) - input.y * sin(a),
+      z: -input.x * sin(a) - input.y * cos(a),
+      jump: edges.jump, attack: edges.attack || pressed('attack'), ride: edges.ride
+    }
+    edges = {}
+    return cmd
+  }
+  function display() {
+    const dir = direction(), d = max(1, hypot(dir.x, dir.y))
+    const origin = fingers.get(stick) || game.layout.stick
+    return {
+      x: Math.round(dir.x / d * 34), y: Math.round(dir.y / d * 34), ox: origin.x, oy: origin.y,
+      jump: pressed('jump'), attack: pressed('attack'), ride: pressed('ride')
+    }
+  }
+  return { read, display, key, pointer, clear }
+}
+module.exports = { layout, contains, controls, bindings }
+
+},
+'./hud': function(module, require) {
+'use strict'
+
+const { art, white, navy } = require('./art')
+const { canRide, hint, angle, goalPoint } = require('./world')
+const { clamp } = require('./island')
+const { min, max, round, abs, PI, ceil, atan2, hypot } = Math
+
+const palettes = {
+  attack: ['#ffc448', '#ff9030', '#fa5327', '#b93f1e', '#a73313'],
+  jump: ['#64e3ff', '#24b9ff', '#2287ef', '#195acc', '#0b579c'],
+  ride: ['#64f6ae', '#24d598', '#10b69c', '#077b7d', '#066956'],
+  water: ['#8df9fe', '#26d8ee', '#1488de', '#196dd5', '#08609b']
+}
+
+function createHud(canvas) {
+  const ctx = canvas.getContext('2d')
+  const layer = { canvas, ctx, dirty: true }
+  const a = art(ctx)
+  const { local, circle, round: box, path, grad, text } = a
+  let previous = '', scale = 1
+  function resize(layout, ratio) {
+    scale = min(ratio, 2.35, 1900 / layout.w, 1480 / layout.h)
+    canvas.width = max(1, round(layout.w * scale))
+    canvas.height = max(1, round(layout.h * scale))
+    previous = ''
+    layer.dirty = true
+  }
+
+  function status(ui, stamina, fruits, riding, gain, pulse) {
+    const x = ui.l + 28, y = ui.top + 27.5
+    local(x, y, 1, () => {
+      box(0, -20.2, 174, 44, 19.5, 'rgba(11,37,60,.32)')
+      box(0, -22.7, 174, 43, 19.5, 'rgba(13,48,72,.88)', '#fff8d9', 1.9)
+      text('体力', 47.5, -10.1, 12.48, white, 'left')
+      local(36.3, -10.37, 0.819, a.bolt, 0.047)
+      text(String(stamina), 124.5, -9.81, 14.21, white, 'right')
+      text('/ 100', 128, -9.21, 11.86, '#cce5ea', 'left')
+      box(30, 0, 133.03, 13.19, 6.5, '#09263f', '#73939f', 0.8)
+      const life = clamp(130 * stamina / 100, 0, 130)
+      const colors = stamina <= 23 ? ['#ffaf79', '#ff4448', '#ea3240'] :
+        stamina < 48 ? ['#fff5a4', '#ffc124', '#ff9931'] : ['#bcff70', '#7bea38', '#23c858']
+      if (life > 0) {
+        box(31.51, 1.5, life, 10.11, 5.1, grad(1, 12, ...colors))
+        if (life > 8) box(34.16, 2.31, life - 6, 2.39, 1.17, 'rgba(255,255,239,.56)')
+        for (let i = 1; i < 5; i++) {
+          path([31.43 + i * 26, 1.2, 31.43 + i * 26, 12.3], null, 'rgba(2,82,58,.32)', 1.19)
+        }
+      }
+      circle(0, 2.13, 27.95, 'rgba(11,37,60,.44)')
+      local(0, 0, 1, a.avatar)
+      if (riding) {
+        path([11.28, 12.39, 20.65, 8.86, 30.36, 12.39, 29.19, 21.63, 20.65, 28.22, 12.32, 21.63],
+          '#129d99', '#fff6aa', 1.91)
+        path([16.34, 18.07, 19.46, 21.11, 25.09, 14.81], null, white, 2.61)
+      }
+    })
+    const fx = ui.fruitBelow ? x - 11 : x + 206, fy = ui.fruitBelow ? y + 53 : y - 1
+    local(fx, fy, 1, () => {
+      box(-11, -11.7, 65.6, 31.21, 15.6, 'rgba(6,38,49,.23)')
+      box(-11, -15.74, 65.6, 31.41, 15.7, 'rgba(16,48,71,.84)', '#fff9de', 1.73)
+      text('×', 20.15, 0.66, 13.7, '#fff4cd')
+      text(String(fruits), 36.08, 0.52, 17.7, white)
+      local(-0.56, 0.37, 1.29 + 0.24 * Math.sin(pulse * PI / 7), a.fruit)
+    })
+    if (pulse > 0 && gain > 0) {
+      local(x + 147, y + 29 + pulse * 1.34, 1, () => {
+        ctx.globalAlpha = min(1, pulse * 0.45)
+        text('+' + gain, 0, 0, 15.8, '#d8ff8e', 'center', '#185740', 3.9)
+      })
+    }
+  }
+
+  function waypoint(ui, distance, bearing) {
+    const p = ui.target
+    local(p.x, p.y, 1, () => {
+      box(-53.02, -13.01, 106.04, 31.09, 15.54, 'rgba(10,42,53,.22)')
+      box(-53.02, -15.64, 106.04, 31.28, 15.64, 'rgba(10,44,68,.79)', 'rgba(255,255,237,.87)', 1.57)
+      local(-35.52, 0.51, 0.92, a.flag, 0.05)
+      text('终点', -19.62, -0.36, 12.6, white, 'left')
+      text(distance + '米', 24.7, -0.05, 13.4, '#ffe375')
+      if (abs(bearing) < 0.27) {
+        path([-6.19, 19.13, 6.19, 19.13, 0, 25.89], '#ffdf55', 'rgba(111,73,29,.67)', 1.29)
+      } else {
+        const arrow = bearing < 0 ? -1 : 1
+        path([58.71 * arrow, -6.57, 65.37 * arrow, 0, 58.71 * arrow, 6.57], null, navy, 5.55)
+        path([58.71 * arrow, -6.57, 65.37 * arrow, 0, 58.71 * arrow, 6.57], null, '#ffe35c', 3.36)
+      }
+    })
+  }
+  function small(b, icon) {
+    local(b.x, b.y, 1, () => {
+      circle(0, 2.7, b.r + 1, 'rgba(11,38,64,.3)')
+      circle(0, 0, b.r, 'rgba(11,49,76,.76)', 'rgba(255,255,242,.96)', 1.98)
+      icon()
+    })
+  }
+  function stick(base, pad) {
+    local(pad.ox, pad.oy, base.r / 59, () => {
+      circle(0, 2.3, 59.9, 'rgba(5,37,55,.24)')
+      circle(0, 0, 58.65, 'rgba(22,60,69,.21)', 'rgba(255,255,251,.87)', 2.39)
+      circle(0, 0, 51.62, 'rgba(22,56,72,.08)', 'rgba(255,255,255,.21)', 1.44)
+      for (let i = 0; i < 4; i++) {
+        local(0, 0, 1, () => {
+          const on = [-pad.y, pad.x, pad.y, -pad.x][i] > 14
+          path([-6.9, -39.11, 0, -48.47, 6.9, -39.11], on ? '#ffdd59' : 'rgba(255,255,248,.91)',
+            on ? '#fff7bf' : 'rgba(253,255,255,.8)', 1.24)
+        }, i * PI / 2)
+      }
+      local(pad.x * 0.82, pad.y * 0.82, 1, () => {
+        circle(0, 3.61, 26.96, 'rgba(0,30,52,.43)')
+        circle(0, 0, 26.23, grad(-26, 30, '#fffefa', '#edf8f5', '#b4d4df', '#89a8ba'), white, 2.13)
+        circle(0, -3.17, 21.9, grad(-26, 20, '#ffffff', '#eaf6fa', '#dfeef0'))
+        a.ellipse(-7.85, -15.3, 8.01, 2.73, '#fff', -0.45)
+      })
+    })
+  }
+
+  function button(b, type, label, icon, pressed, ready) {
+    const cols = palettes[type]
+    const k = b.r / 40
+    local(b.x, b.y + (pressed ? 2.5 : 0), k * (pressed ? 0.933 : 1), () => {
+      if (ready) {
+        circle(0, 0, 46.52, 'rgba(255,225,100,.43)', '#ffdf4c', 3.35)
+        a.star(30.35, -32.6, 9.47, '#ffda38', white, 1.54)
+      }
+      circle(0, 3.59, 41.44, 'rgba(4,35,63,.37)')
+      circle(0, 0, 39.9, cols[3], '#143c55', 2.55)
+      circle(0, -0.51, 38.9, cols[3], '#fffef2', 2.83)
+      circle(0, -3.72, 34.7, grad(-39, 33, cols[0], cols[1], cols[2]), cols[4], 0.85)
+      ctx.beginPath()
+      ctx.arc(0, -3.71, 31.9, PI * 1.151, PI * 1.826)
+      ctx.strokeStyle = 'rgba(255,255,255,.51)'
+      ctx.lineWidth = 2.76
+      ctx.stroke()
+      local(0, -11.06, type === 'ride' ? 1.01 : 0.94, icon)
+      text(label, 0, 15.31, type === 'ride' ? 16.76 : 15.29, white, 'center', cols[4], 3.39, 900)
+      if (pressed) circle(0, -3.73, 34.41, 'rgba(255,255,255,.15)')
+    })
+  }
+  function message(ui, str, ready, warning) {
+    if (!str) return
+    const x = ui.center
+    const y = ui.compact ? (ui.h < 775 ? ui.top + 138 : ui.bottom - 196) : ui.bottom - 13.35
+    const size = ready ? 12.14 : 13
+    ctx.font = '800 ' + size + 'px "Trebuchet MS","PingFang SC","Noto Sans CJK SC", sans-serif'
+    const width = ctx.measureText(str).width + (ready ? 49 : 36)
+    const available = ui.compact ? ui.r - ui.l - 12 : ui.r - ui.l - 374
+    const k = max(0.76, min(1, available / width))
+    local(x, y, k, () => {
+      box(-width / 2, -14.44, width, 28.88, 14.43, warning ? 'rgba(139,50,35,.91)' : 'rgba(12,42,55,.73)',
+        'rgba(255,255,239,.47)', 1.14)
+      if (ready) local(18.3 - width / 2, -0.47, 0.81, a.gamepad)
+      text(str, ready ? 10.07 : 0, -0.21, size, white)
+    })
+  }
+  function panelButton(b, label, primary) {
+    local(b.x, b.y, 1, () => {
+      const w = b.w, h = b.h
+      box(-w / 2, -h / 2 + 3, w, h, h / 2, primary ? '#ac481e' : '#98b1b6')
+      box(-w / 2, -h / 2, w, h - 1, h / 2, primary ? grad(-h / 2, h / 2, '#ffb73a', '#f45a21') : '#e3f0eb',
+        primary ? '#c56924' : '#a6c7c8', 1.39)
+      text(label, 0, -0.33, 17.24, primary ? white : navy, 'center', primary ? '#b44c1a' : null, 2.59)
+    })
+  }
+  function panel(game) {
+    const ui = game.layout, p = ui.panel, w = game.world
+    const paused = game.paused, won = w.phase === 'won'
+    ctx.fillStyle = 'rgba(4,36,51,.49)'
+    ctx.fillRect(0, 0, ui.w, ui.h)
+    local(p.x, p.y, 1, () => {
+      box(-p.w / 2, -p.h / 2 + 5.5, p.w, p.h, 29, 'rgba(5,26,46,.45)')
+      box(-p.w / 2, -p.h / 2, p.w, p.h, 28, grad(-116, 126, '#fffcdd', '#fff7de', '#ffe7aa'), navy, 4)
+      box(-p.w / 2 + 5, -p.h / 2 + 5, p.w - 10, p.h - 10, 23, null, white, 2.27)
+      if (won) {
+        for (const s of [-1, 1]) {
+          a.star(98 * s, -88, 11.17, '#ffbe1c', '#de8921', 1.31)
+          a.star(123 * s, -68, 6.3, '#ffcf37')
+        }
+      }
+      local(0, -121, 1.26, a.avatar)
+      text(paused ? '已暂停' : won ? '通关成功！' : '体力耗尽', 0, -61.2, 27.76, navy, 'center', '#fff', 4.26, 900)
+      if (paused) {
+        text('打碎斑点蛋，骑上花冠龙，奔向红旗', 0, -25, 14.43, '#145568')
+        text(game.keyboard ? 'WASD 移动   空格 跳跃   J 攻击   E 骑乘' : '左手摇杆移动，右手跳跃、攻击和骑乘', 0, 4.7, 13.65, '#405f6c')
+        text('拖动画面转向，点旗帜回正视角', 0, 29.53, 13.65, '#405f6c')
+      } else {
+        text(won ? '你抵达了山顶红旗！' : '沿途捡水果，可以恢复体力', 0, -25, 15, '#32616e')
+        for (const [i, title, value] of [[-1, '水果', w.stats.fruits], [0, '击败', w.stats.enemies], [1, '用时', round(w.elapsed) + '秒']]) {
+          text(title, 94 * i, 3, 12.86, '#417381')
+          text(String(value), 94 * i, 25.5, 19.94, navy)
+        }
+      }
+    })
+    if (paused) {
+      panelButton(ui.restart, '重新开始', false)
+      panelButton(ui.resume, '继续游戏', true)
+      small(ui.sound, () => a.sound(game.audio.enabled))
+    } else panelButton(ui.retry, won ? '再玩一次' : '重新挑战', true)
+  }
+  function draw(game) {
+    const ui = game.layout, w = game.world, p = w.player
+    const pad = game.input.display(), distance = ceil(hypot(goalPoint.x - p.x, goalPoint.z - p.z))
+    const bearing = angle(atan2(goalPoint.x - p.x, goalPoint.z - p.z) - game.cam.yaw)
+    const ready = w.phase === 'ready', mounted = p.riding, nearby = !!canRide(w)
+    const stamina = ceil(p.stamina), sound = game.audio.enabled, pulse = ceil(w.gainTime * 12)
+    const str = hint(w, game.cam.yaw), flash = round(w.flash * 20) / 20
+    const key = [w.phase, game.paused, stamina, w.stats.fruits, mounted, nearby,
+      pad.x, pad.y, pad.ox, pad.oy, pad.attack, pad.jump, pad.ride, str, sound,
+      distance, abs(bearing) > 0.27 ? Math.sign(bearing) : 0, flash, pulse].join('/')
+    if (key === previous) return layer
+    previous = key
+    layer.dirty = true
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.save()
+    ctx.scale(scale, scale)
+    ctx.lineJoin = 'round'
+    ctx.lineCap = 'round'
+    if (flash) {
+      ctx.fillStyle = 'rgba(255,56,43,' + flash * 0.65 + ')'
+      ctx.fillRect(0, 0, ui.w, ui.h)
+    }
+    if (game.paused || game.ended()) panel(game)
+    else {
+      status(ui, stamina, w.stats.fruits, mounted, w.gain, pulse)
+      waypoint(ui, distance, bearing)
+      small(ui.sound, () => a.sound(sound))
+      small(ui.pause, a.pause)
+      stick(ui.stick, pad)
+      button(ui.attack, mounted ? 'water' : 'attack', mounted ? '喷水' : '攻击', mounted ? a.splash : a.fist, pad.attack)
+      button(ui.jump, 'jump', '跳跃', a.jump, pad.jump)
+      button(ui.ride, 'ride', mounted ? '下龙' : '骑乘', a.dino, pad.ride, nearby)
+      message(ui, str, ready, w.flash > 0 || p.stamina < 23)
+    }
+    ctx.restore()
+    return layer
+  }
+  return { draw, resize }
+}
+module.exports = { createHud }
+
+},
+'./island': function(module, require) {
+'use strict'
+
+// Horizontal coordinates are x (right) and z (up the trail). Units are metres.
+const { sin, cos, min, max, abs, sqrt, PI } = Math
+const TAU = PI * 2
+const clamp = (n, low, high) => max(low, min(n, high))
+const mix = (a, b, t) => a + (b - a) * t
+function smooth(a, b, n) {
+  const t = clamp((n - a) / (b - a), 0, 1)
+  return t * t * (3 - 2 * t)
+}
+function randomSource(seed) {
+  return () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+}
+
+// Cubic Hermite interpolation keeps the coast and the walking surface continuous.
+function spline(points) {
+  const slopes = points.map((point, i) => {
+    const a = points[max(i - 1, 0)]
+    const b = points[min(i + 1, points.length - 1)]
+    return (b[1] - a[1]) / (b[0] - a[0])
+  })
+  return z => {
+    if (z <= points[0][0]) return points[0][1]
+    let i = 1
+    while (i < points.length && points[i][0] < z) i++
+    if (i === points.length) return points[i - 1][1]
+    const a = points[i - 1], b = points[i], dz = b[0] - a[0]
+    const t = (z - a[0]) / dz
+    return mix(a[1], b[1], t * t * (3 - 2 * t)) +
+      t * (1 - t) * dz * mix(slopes[i - 1], -slopes[i], t)
+  }
+}
+
+const trail = spline([
+  [-8, -1], [-3, 0.3], [0, 0], [3, -0.52], [7.5, 0.72], [11, 1.1],
+  [16, -0.45], [23, -3.5], [28, -3.45], [34, 0.2], [38, 3.8],
+  [43, 5.1], [49, 3.55], [55, 1], [61, -2.4], [66, -2.6],
+  [71, 0.25], [78, 2.8], [86, 3.1]
+])
+const west = spline([[-8, -0.7], [-6, -5.3], [-2, -8], [3, -7.8], [9, -6.5],
+  [15, -10.4], [19, -9.5], [23, -11], [27, -11.3], [34, -5], [38, -2.3],
+  [44, -4.1], [51, -2.8], [57, -7], [62, -10], [68, -10.6], [73, -6.4],
+  [79, -4], [84, -1], [86, 2.4]])
+const east = spline([[-8, 0.65], [-6, 4.3], [-2, 7.4], [3, 8.2], [8, 7.35],
+  [13, 9.5], [17, 8.4], [23, 4.9], [27, 2.3], [32, 4.25], [36, 8.6],
+  [43, 13], [48, 12.4], [54, 7.5], [60, 5.5], [65, 4.4], [71, 7.2],
+  [77, 10.45], [81, 9], [84, 6.6], [86, 3.8]])
+const slope = spline([[-8, -0.32], [-3, -0.04], [1, 0], [8, 0.18], [14, 0.41],
+  [19, 1.15], [23, 1.32], [30, 1.6], [36, 1.38], [40, 1.87], [46, 2.48],
+  [51, 2.75], [55, 2.82], [60, 3.65], [66, 3.82], [73, 5.02], [80, 5.51], [86, 5.27]])
+const steps = [{ z: 23, h: 0.93 }, { z: 54.5, h: 1.12 }]
+const ledges = [
+  { x: -5.38, z: 5.3, rx: 1.65, rz: 2.45, h: 0.82 },
+  { x: 5.15, z: 10.6, rx: 2.1, rz: 1.75, h: 1.05 },
+  { x: 4.45, z: 16.9, rx: 3.45, rz: 4.25, h: 1.33 },
+  { x: -7.2, z: 15.6, rx: 2.35, rz: 2.9, h: 1.18 },
+  { x: -8.5, z: 26.25, rx: 1.95, rz: 2.7, h: 1.12 },
+  { x: 0.22, z: 26.5, rx: 1.65, rz: 2.1, h: 0.82 },
+  { x: 9.4, z: 42, rx: 2.2, rz: 2.5, h: 1 },
+  { x: -0.1, z: 44, rx: 2.65, rz: 3.8, h: 1.29 },
+  { x: 7.55, z: 50, rx: 1.48, rz: 1.65, h: 0.82 },
+  { x: -6.85, z: 61.8, rx: 2.1, rz: 2.65, h: 1.1 },
+  { x: 2.25, z: 64.8, rx: 1.85, rz: 3.28, h: 1.21 },
+  { x: -4.1, z: 73.4, rx: 1.82, rz: 2.04, h: 0.84 },
+  { x: 7.7, z: 76, rx: 1.68, rz: 2.5, h: 1.13 }
+]
+// Leave a skirt of turf beneath the outermost raised platforms.
+const bulge = (z, center) => smooth(3.7, 0.7, abs(z - center))
+const bounds = z => [
+  west(z) + 0.17 * sin(2.14 * z) - 0.7 * bulge(z, 6.45) - 0.71 * bulge(z, 74.2),
+  east(z) + 0.18 * cos(z * 1.65) + 0.63 * bulge(z, 20) + 0.46 * bulge(z, 74.4)
+]
+function width(z) {
+  return 1.85 + 0.24 * cos(z * 0.71) + 0.29 * cos(z * 0.18) + 0.38 * smooth(72, 78, z)
+}
+function base(x, z, sideZ = z) {
+  let h = slope(z) + 0.057 * sin(x * 0.85 + z * 0.37) + 0.034 * cos(z + x * 0.44)
+  for (const s of steps) if (sideZ >= s.z) h += s.h
+  return h
+}
+function onLedge(x, z, l) {
+  const u = (x - l.x) / l.rx, v = (z - l.z) / l.rz
+  return u * u + v * v <= 1
+}
+function ground(x, z) {
+  let h = base(x, z)
+  for (const l of ledges) if (abs(z - l.z) <= l.rz && onLedge(x, z, l)) h += l.h
+  return h
+}
+
+const egg = { x: 0.99, z: 6.7 }
+const goal = { x: 2.8, z: 78.5 }
+const fruitSpots = [
+  [-1.52, 1.64], [-1.21, 3.43], [-0.38, 5.37], [0.85, 8.85], [1.1, 10.9],
+  [-5.4, 5.3], [5.35, 10.55], [4.1, 16.35], [-7, 15.2],
+  [-1.46, 18.62], [-2.95, 21], [-3.7, 24.9], [-8.5, 26], [0.22, 26.5],
+  [-1.2, 32], [0.62, 34.3], [3.45, 37.75], [9.6, 42.1], [-0.2, 44],
+  [4.55, 46], [7.86, 50.35], [2.4, 52], [0.4, 56.5], [-6.8, 61.8],
+  [-2.64, 64.3], [2.2, 64.5], [-1.33, 69], [-4.43, 73], [1.77, 74.4], [7.65, 76]
+]
+// Type, spawn x, spawn z, patrol radius, phase in radians.
+const nests = [
+  [0, 0.66, 14.2, 1.3, 0.3], [1, -3, 19, 1.8, 1.4],
+  [2, -3.3, 28.8, 2, 0.7], [0, -5.85, 29.3, 1.1, 3.35],
+  [1, 2.7, 36.7, 1.58, 2.6], [0, 5.5, 41.45, 1.35, 4.1],
+  [2, 3.38, 47.8, 1.85, 0], [1, 2.3, 50.2, 1.54, 1.8],
+  [0, -0.2, 58.7, 1.91, 2.1], [1, -3.3, 62.1, 1.1, 3.5],
+  [2, -2.45, 66.4, 1.7, 2.5], [1, 0.92, 71, 1.45, 0.3],
+  [0, 2.4, 72.35, 1.7, 4.3]
+]
+// x, z, scale, lean x, lean z. These trunks also have collision.
+const palms = [
+  [-5.65, -2.9, 1.1, -0.9, 0.2], [5.86, -2.05, 1.1, 0.75, 0.5],
+  [-5.34, 1.68, 1.1, 1.1, 0.65], [5.84, 2.45, 1.29, -1.3, 0.15],
+  [-4.87, 7.1, 0.83, -0.93, 0.22], [6.2, 9.57, 0.92, -0.83, 0.6],
+  [-6.55, 13.55, 1.17, 1.25, 0.2], [-8.16, 14.08, 0.78, -0.45, 0.33],
+  [3.33, 16.98, 1.04, 0.76, -0.5], [6.38, 18.85, 1.32, -1.35, -0.25],
+  [-7.8, 21.35, 1.04, -0.7, -0.4], [-8.67, 27.48, 0.99, 1.05, 0.48],
+  [0.45, 25.26, 1.21, 0.82, 0.32], [-4.62, 32.83, 0.76, -0.61, -0.04],
+  [6.39, 35.93, 0.85, -0.67, 0], [8.6, 40.89, 1.27, 0.9, 0.4],
+  [10.7, 44.95, 0.85, 0.4, -0.25], [-0.95, 42.38, 1.02, 0.6, 0.34],
+  [-0.97, 47.92, 1.09, -0.95, 0.2], [6.98, 49.57, 0.8, 0.82, 0.32],
+  [5.6, 55.83, 1, -0.7, 0], [-4.67, 56.82, 0.9, 0.84, 0.29],
+  [-6.8, 60.42, 1.17, -1.1, 0], [2.86, 62.83, 1.03, -0.71, 0.45],
+  [-7.64, 67.12, 1.17, 0.52, 0.2], [4.85, 70.68, 1.08, 1.05, -0.3],
+  [-3.92, 74.02, 0.83, -0.43, 0.52], [7.17, 75.07, 1.1, -0.48, 0.7],
+  [6.4, 80.56, 1.04, 0.9, 0.2], [-1.6, 79.6, 1.05, -0.61, -0.04]
+]
+const signs = [
+  [3.33, 5.24, -1], [-4.62, 17.68, -1], [-0.7, 21.67, 0],
+  [-5.76, 29.7, 1], [7.68, 44.64, -1], [4.55, 53, 0], [-4.68, 68.94, 1]
+]
+const fences = [
+  [7.94, 12.41, -1, false], [17.75, 21.7, 1, true], [28.91, 33, -1, false],
+  [32, 35.9, 1, false], [45, 51, 1, true], [55.9, 60.41, 1, true],
+  [61.3, 66.9, -1, false], [71, 75.1, -1, true]
+]
+function playableBounds(z, radius) {
+  const b = bounds(z)
+  const inset = max(0.45, radius)
+  b[0] += inset
+  b[1] -= inset
+  for (const [from, to, side] of fences) {
+    if (z < from - 0.8 || z > to + 0.8) continue
+    const extra = smooth(-0.8, -0.12, min(z - from, to - z)) * 0.61
+    if (side < 0) b[0] += extra
+    else b[1] -= extra
+  }
+  return b
+}
+const obstacles = palms.map(p => [p[0], p[1], 0.28 * p[2]])
+  .concat(signs.map(p => [p[0], p[1], 0.17]))
+
+module.exports = {
+  TAU, clamp, mix, smooth, randomSource, trail, bounds, playableBounds, width, base, ground, onLedge, fences,
+  steps, ledges, egg, goal, fruitSpots, nests, palms, signs, obstacles
+}
+
+},
+'./mesh': function(module, require) {
+'use strict'
+
+// Mesh format: position, normal, sRGB colour, material + two local attributes.
+// A part is built once, then posed with an affine transform at draw time.
+const { PI, cos, sin, hypot, max } = Math
+const { TAU } = require('./island')
+const stride = 12
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+const cross = (a, b) => [
+  a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]
+]
+const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s]
+const unit = v => mul(v, 1 / max(1e-8, hypot(v[0], v[1], v[2])))
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+const up = [0, 1, 0]
+function normal(a, b, c, ref) {
+  const u = unit(cross(sub(b, a), sub(c, a)))
+  return ref && dot(u, ref) < 0 ? mul(u, -1) : u
+}
+function rgb(hex) {
+  if (typeof hex !== 'number') return hex
+  return [(hex >>> 16) / 255, ((hex >>> 8) & 255) / 255, (hex & 255) / 255]
+}
+const tint = (c, k) => mul(rgb(c), k)
+const blend = (a, b, t) => add(tint(a, 1 - t), tint(b, t))
+
+// Local +z points forward. Rotation is yaw, then local pitch and roll.
+function pose(x = 0, y = 0, z = 0, yaw = 0, pitch = 0, roll = 0, s = 1) {
+  const a = cos(yaw), b = sin(yaw), c = cos(pitch), d = sin(pitch)
+  const e = cos(roll), f = sin(roll)
+  return [
+    (a * e + b * d * f) * s, c * f * s, (a * d * f - b * e) * s, 0,
+    (-a * f + b * d * e) * s, c * e * s, (a * d * e + b * f) * s, 0,
+    b * c * s, -d * s, a * c * s, 0, x, y, z, 1
+  ]
+}
+const identity = pose()
+function combine(m, b) {
+  const out = []
+  for (let i = 0; i < 16; i += 4) {
+    for (let j = 0; j < 3; j++) {
+      out.push(m[j] * b[i] + m[j + 4] * b[i + 1] + m[j + 8] * b[i + 2] + m[j + 12] * b[i + 3])
+    }
+    out.push(b[i + 3])
+  }
+  return out
+}
+function point(m, p, w = 1) {
+  return [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12] * w,
+    m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13] * w,
+    m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14] * w]
+}
+const orbCache = {}
+function unitOrb(n, m) {
+  const key = n + '/' + m
+  if (orbCache[key]) return orbCache[key]
+  const vertices = [], indices = []
+  for (let i = 0; i <= m; i++) {
+    const v = PI * (i / m - 0.5)
+    for (let j = 0; j < n; j++) {
+      const a = TAU * j / n
+      vertices.push([cos(v) * sin(a), sin(v), cos(v) * cos(a)])
+      if (i === m) continue
+      const p = i * n + j, q = i * n + (j + 1) % n
+      if (i > 0) indices.push(p, q, p + n)
+      if (i < m - 1) indices.push(q, q + n, p + n)
+    }
+  }
+  return (orbCache[key] = { vertices, indices })
+}
+
+class Mesh {
+  constructor() {
+    this.data = []
+    this.transform = identity
+    this.material = 0
+    this.detail = 1
+  }
+  at(m, build) {
+    const old = this.transform
+    this.transform = combine(old, m)
+    build(this)
+    this.transform = old
+  }
+  mat(index, build) {
+    const old = this.material
+    this.material = index
+    build(this)
+    this.material = old
+  }
+  v(p, n, c, a = 0, b = 0) {
+    if (this.transform !== identity) {
+      p = point(this.transform, p)
+      n = point(this.transform, n, 0)
+    }
+    if (typeof c === 'number') c = rgb(c)
+    this.data.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], this.material, a, b)
+  }
+  tri(p, q, r, c, ref, shade) {
+    const n = shade || normal(p, q, r, ref)
+    this.v(p, n, c)
+    this.v(q, n, c)
+    this.v(r, n, c)
+  }
+  quad(p, q, r, s, c, ref) {
+    const n = normal(p, q, r, ref)
+    this.tri(p, q, r, c, ref, n)
+    this.tri(p, r, s, c, ref, n)
+  }
+  box(x, y, z, w, h, d, color) {
+    const p = []
+    for (let i = 0; i < 8; i++) {
+      p.push([x + (i & 1 ? w : -w) / 2, y + (i & 2 ? h : -h) / 2, z + (i & 4 ? d : -d) / 2])
+    }
+    for (const face of [[0, 2, 3, 1], [4, 5, 7, 6], [6, 7, 3, 2], [4, 0, 1, 5], [0, 4, 6, 2], [1, 3, 7, 5]]) {
+      this.quad(p[face[0]], p[face[1]], p[face[2]], p[face[3]], color)
+    }
+  }
+  // Radii along the three local axes. A colour function may paint each latitude.
+  ell(x, y, z, rx, ry, rz, color, n = 12, m = 8, flat = false) {
+    if (this.detail < 1) {
+      n = Math.max(5, Math.round(n * this.detail))
+      m = Math.max(3, Math.round(m * this.detail))
+    }
+    const shape = unitOrb(n, m)
+    const pos = [], norms = [], colors = []
+    const dynamic = typeof color === 'function'
+    for (const v of shape.vertices) {
+      pos.push([x + rx * v[0], y + ry * v[1], z + rz * v[2]])
+      norms.push(unit([v[0] / rx, v[1] / ry, v[2] / rz]))
+      colors.push(dynamic ? color(v) : color)
+    }
+    const ids = shape.indices
+    for (let i = 0; i < ids.length; i += 3) {
+      const a = ids[i], b = ids[i + 1], d = ids[i + 2]
+      const shade = flat ? normal(pos[a], pos[b], pos[d], norms[b]) : null
+      this.v(pos[a], shade || norms[a], colors[a])
+      this.v(pos[b], shade || norms[b], colors[b])
+      this.v(pos[d], shade || norms[d], colors[d])
+    }
+  }
+  ball(x, y, z, r, c, n = 10, m = 6) {
+    this.ell(x, y, z, r, r, r, c, n, m)
+  }
+  beam(a, b, r1, r2, color, n = 8, smooth = true, caps = true) {
+    if (this.detail < 1) n = Math.max(5, Math.round(n * this.detail))
+    const axis = sub(b, a)
+    const w = unit(axis)
+    const u = unit(cross(w, Math.abs(w[1]) < 0.9 ? up : [0, 0, 1]))
+    const v = cross(u, w)
+    const slope = mul(w, (r1 - r2) / max(0.001, hypot(...axis)))
+    const radial = i => add(mul(u, cos(TAU * i / n)), mul(v, sin(TAU * i / n)))
+    let f = radial(0), p = add(a, mul(f, r1)), q = add(b, mul(f, r2))
+    for (let i = 1; i <= n; i++) {
+      const g = radial(i), s = add(a, mul(g, r1)), t = add(b, mul(g, r2))
+      if (smooth) {
+        const n1 = add(f, slope), n2 = add(g, slope)
+        this.v(p, n1, color)
+        this.v(q, n1, color)
+        this.v(t, n2, color)
+        this.v(t, n2, color)
+        this.v(s, n2, color)
+        this.v(p, n1, color)
+      } else this.quad(p, q, t, s, color, f)
+      if (caps && r1) this.tri(a, p, s, color, null, mul(w, -1))
+      if (caps && r2) this.tri(b, q, t, color, null, w)
+      f = g
+      p = s
+      q = t
+    }
+  }
+  ring(cx, cy, cz, r, tube, color, n = 16, sides = 6) {
+    if (this.detail < 1) {
+      n = Math.max(7, Math.round(n * this.detail))
+      sides = Math.max(4, Math.round(sides * this.detail))
+    }
+    const vertex = (i, j) => {
+      const a = TAU * i / n, b = TAU * j / sides
+      const normal = [cos(a) * cos(b), sin(a) * cos(b), sin(b)]
+      this.v([cx + cos(a) * r + tube * normal[0], cy + sin(a) * r + tube * normal[1],
+        cz + tube * normal[2]], normal, color)
+    }
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < sides; j++) {
+        vertex(i, j)
+        vertex(i + 1, j)
+        vertex(i, j + 1)
+        vertex(i, j + 1)
+        vertex(i + 1, j)
+        vertex(i + 1, j + 1)
+      }
+    }
+  }
+  finish() {
+    const data = new Float32Array(this.data)
+    this.data = []
+    return data
+  }
+}
+function mesh(build) {
+  const b = new Mesh()
+  build(b)
+  return b.finish()
+}
+module.exports = {
+  Mesh, mesh, pose, combine, point, identity, mul, add, sub, cross, unit, dot, up,
+  rgb, tint, blend, normal, stride
+}
+
+},
+'./models': function(module, require) {
+'use strict'
+
+const { PI, cos, sin, sqrt, max } = Math
+const { TAU, smooth } = require('./island')
+const { pose, blend, tint, up, normal } = require('./mesh')
+
+const fur = 0xee5622, shade = 0x9b3421, coffee = 0x482434, boot = 0x592730
+const cream = 0xffefd1, milk = 0xfff9ef, ink = 0x262032, aqua = 0x08bdb9, deep = 0x056378
+const gold = 0xffb52b, lemon = 0xffdd4b, leaf = 0x57bc32, cocoa = 0x7e3920
+const scales = 0x1ac6a3, teal = 0x0a887d, coral = 0xff5360
+
+function eyes(b, x, y, z, size, yaw = 0, blink = false) {
+  for (const side of [-1, 1]) {
+    b.at(pose(side * x, y, z, side * yaw, 0, 0, size), () => {
+      if (blink) b.ell(0, 0, 0, 1.16, 0.23, 0.43, ink, 8, 4)
+      else {
+        b.ell(0, 0, 0, 1, 1.38, 0.61, ink, 10, 7)
+        b.mat(2, () => {
+          b.ball(0.245, 0.53, 0.513, 0.305, 0xffffff, 7, 4)
+          b.ball(-0.32, -0.3, 0.55, 0.124, 0xe9faff, 5, 3)
+        })
+      }
+    })
+  }
+}
+
+function heroHead(b, blink) {
+  // The ears are cupped, with dark outer tips and a soft cream inner tuft.
+  for (const s of [-1, 1]) {
+    b.at(pose(0.37 * s, 0.321, 0, 0.37 * s, 0, -0.51 * s), () => {
+      b.ell(0, 0.014, 0, 0.17, 0.233, 0.11, v => v[1] > 0.35 ? coffee : fur, 12, 9)
+      b.ell(0, 0.043, 0.06, 0.141, 0.177, 0.075, cream)
+      b.ell(0, 0.04, 0.095, 0.095, 0.12, 0.045, 0xff9180, 10, 6)
+    })
+  }
+  b.ell(0, 0, 0, 0.549, 0.463, 0.488, v => blend(0xe7471a, 0xff7b28, (v[1] + 1) / 2), 24, 15)
+  b.ell(0, -0.2, 0.112, 0.485, 0.237, 0.341, cream, 20, 11)
+  for (const s of [-1, 1]) {
+    b.at(pose(0.264 * s, -0.082, 0.32, s * 0.54, 0, s * 0.24), () => {
+      b.ell(0.062 * s, -0.057, 0, 0.231, 0.146, 0.094, cream)
+      b.ell(-0.011 * s, 0.041, 0.062, 0.132, 0.175, 0.059, shade)
+      b.ell(-0.031 * s, 0.206, 0.058, 0.098, 0.053, 0.049, milk)
+      b.ell(0.112 * s, -0.069, 0.089, 0.057, 0.03, 0.014, 0xff9282, 8, 5)
+    })
+  }
+  eyes(b, 0.208, -0.042, 0.439, 0.067, 0.37, blink)
+  b.ell(0, -0.145, 0.402, 0.214, 0.164, 0.132, milk, 16, 10)
+  b.ell(0, -0.221, 0.509, 0.068, 0.051, 0.017, coffee)
+  b.ell(0, -0.245, 0.516, 0.047, 0.023, 0.012, 0xff635e, 8, 5)
+  for (const s of [-1, 1]) b.ell(0.064 * s, -0.162, 0.494, 0.087, 0.057, 0.045, milk)
+  b.ell(0, -0.116, 0.537, 0.078, 0.049, 0.047, ink)
+  b.ell(0.014, -0.097, 0.58, 0.021, 0.009, 0.006, 0x947678, 8, 4)
+
+  // Two turquoise lenses in brass rims curve over the forehead.
+  b.at(pose(0, 0.193, 0, 0, -0.22), () => {
+    b.ell(0, 0, 0, 0.554, 0.091, 0.485, 0x6a301d, 24, 6)
+    b.ell(0, 0.023, 0, 0.558, 0.047, 0.487, 0xad5426, 24, 6)
+    b.box(0, -0.018, -0.479, 0.183, 0.118, 0.031, gold)
+    b.box(0, -0.018, -0.499, 0.119, 0.063, 0.014, cocoa)
+    b.beam([-0.12, -0.027, 0.475], [0.12, -0.027, 0.475], 0.045, 0.045, gold)
+    for (const s of [-1, 1]) {
+      b.at(pose(0.218 * s, -0.014, 0.394, 0.44 * s, -0.357), () => {
+        b.ell(0, 0, 0, 0.216, 0.208, 0.064, coffee, 16, 7)
+        b.ring(0, 0, 0.051, 0.168, 0.032, gold, 18)
+        b.ell(0, 0, 0.048, 0.15, 0.149, 0.079,
+          v => blend(0x12345d, 0x14c2d8, smooth(-0.65, 0.84, v[1])), 16, 11)
+        b.at(pose(0.041, 0.048, 0.114, 0, 0, -0.75), () => {
+          b.ell(0, 0, 0, 0.062, 0.025, 0.009, 0xceffff, 8, 5)
+        })
+        b.ball(-0.068, -0.02, 0.117, 0.015, 0x90effb, 6, 4)
+      })
+    }
+  })
+}
+
+function heroBody(b) {
+  b.ell(0, 0, 0, 0.281, 0.345, 0.236, deep, 14, 9)
+  b.ell(0, 0.1, 0.018, 0.305, 0.261, 0.245, 0x1d99a0)
+  b.ell(0, 0.065, 0.18, 0.166, 0.214, 0.092, cream)
+  b.ell(0, -0.067, 0, 0.306, 0.065, 0.253, cocoa)
+  b.box(0, -0.069, 0.257, 0.12, 0.094, 0.035, gold)
+  for (const s of [-1, 1]) {
+    b.beam([s * 0.188, 0.222, 0.192], [s * 0.178, -0.028, 0.2], 0.043, 0.033, cocoa)
+  }
+  b.ell(0, 0.26, 0, 0.361, 0.128, 0.335, aqua, 15, 7)
+  b.ell(0, 0.189, 0.244, 0.148, 0.137, 0.089, aqua)
+  b.ball(0, 0.16, 0.33, 0.055, gold, 8, 5)
+  b.ell(0, 0.043, -0.234, 0.24, 0.243, 0.13, 0x713622)
+  b.box(0, 0.029, -0.27, 0.397, 0.318, 0.18, 0xb96329)
+  b.ell(0, 0.132, -0.32, 0.229, 0.118, 0.079, 0xf59834)
+  b.box(0, 0.041, -0.39, 0.083, 0.135, 0.029, cocoa)
+  b.ball(0, 0.014, -0.411, 0.04, lemon, 7, 4)
+  b.beam([-0.229, -0.126, -0.311], [0.229, -0.126, -0.311], 0.062, 0.062, 0xffbc4e, 9)
+}
+function heroLeg(b) {
+  b.beam([0, 0.058, 0], [0, -0.23, 0.016], 0.124, 0.116, coffee)
+  b.ell(0, -0.206, 0.035, 0.132, 0.051, 0.13, gold, 10, 5)
+  b.ell(0, -0.309, 0.067, 0.147, 0.126, 0.192, boot)
+  b.ell(0, -0.378, 0.067, 0.148, 0.066, 0.193, 0x9b4722)
+}
+function heroArm(b) {
+  b.ell(0, -0.058, 0, 0.133, 0.172, 0.143, fur)
+  b.beam([0, -0.145, 0], [0, -0.246, 0.019], 0.116, 0.119, gold)
+  b.ell(0, -0.292, 0.067, 0.133, 0.14, 0.146, coffee)
+  b.ball(0, -0.248, 0.171, 0.069, boot, 8, 5)
+}
+function tail(b) {
+  const curve = t => [0.63 * sin(t * 1.68), 0.37 * t * t - 0.21 * sin(t * PI), -0.97 * t + 0.44 * t * t]
+  const colors = [shade, fur, shade, 0xff7927, shade, 0xff8b32, cream]
+  for (let i = 0; i < 7; i++) {
+    const t = i / 7, u = (i + 1) / 7, r = t => 0.09 + 0.065 * sin(t * PI * 0.84)
+    b.beam(curve(t), curve(u), r(t), r(u), colors[i], 10)
+    b.ball(...curve(u), r(u), colors[i], 10, 6)
+  }
+}
+function scarf(b) {
+  b.ell(0, 0, 0, 0.117, 0.086, 0.108, 0x19d3bf)
+  b.at(pose(0.201, -0.025, -0.108, 0.34, 0, -0.28), () => {
+    b.ell(0, 0, 0, 0.308, 0.077, 0.079, 0x11cabb)
+    b.tri([0.206, 0.07, 0], [0.351, 0.073, 0], [0.186, -0.034, 0], 0x10c6b3, [0, 0, -1])
+  })
+  b.at(pose(0.153, -0.143, -0.071, 0.17, 0, -0.94), () => b.ell(0, 0, 0, 0.235, 0.088, 0.083, aqua))
+}
+
+function fruit(b) {
+  b.ell(0, 0, 0, 0.327, 0.331, 0.301, v => blend(0xffaf12, 0xff2443, smooth(-0.87, 0.46, v[1])), 14, 10)
+  b.beam([0, 0.28, 0], [-0.061, 0.437, 0], 0.035, 0.024, cocoa, 6)
+  b.at(pose(-0.146, 0.4, 0, 0, 0, -0.31), () => b.ell(0, 0, 0, 0.199, 0.067, 0.12, 0x31bf49, 8, 5))
+  b.at(pose(0.098, 0.391, -0.017, 0, 0, 0.64), () => b.ell(0, 0, 0, 0.195, 0.082, 0.115, 0x88d72c, 8, 5))
+  for (const d of [-1, 1]) {
+    b.at(pose(-0.151, 0.141, d * 0.221, d * -0.61, d * -0.52, -0.48), () => {
+      b.ell(0, 0, 0, 0.043, 0.085, 0.018, 0xffefbd, 8, 5)
+    })
+    b.ball(-0.037, 0.2, d * 0.238, 0.027, 0xffdac0, 6, 4)
+  }
+}
+
+// Apply spots in shell coordinates. The markings follow the curvature of the egg.
+function shell(b) {
+  function surface(u, v, lift = 0) {
+    const r = cos(v) * 0.647 * (1 - 0.17 * sin(v)) + lift
+    const normal = [cos(v) * sin(u), sin(v) * 0.75 + 0.115 * cos(v), cos(v) * cos(u)]
+    return [[sin(u) * r, sin(v) * (0.858 + lift), cos(u) * r], normal]
+  }
+  const v = (p, c) => b.v(p[0], p[1], c)
+  const body = 0xfff8dc
+  for (let i = 0; i < 24; i++) {
+    for (let j = 0; j < 16; j++) {
+      const a = i * TAU / 24, d = (i + 1) * TAU / 24
+      const u = (j - 8) * PI / 16, t = (j - 7) * PI / 16
+      v(surface(a, u), body); v(surface(d, u), body); v(surface(a, t), body)
+      v(surface(a, t), body); v(surface(d, t), body); v(surface(d, u), body)
+    }
+  }
+  const spots = [
+    [0.02, 0.22, 0.168], [0.96, 0.49, 0.148], [1.57, -0.18, 0.148], [1.92, 0.72, 0.13],
+    [2.43, -0.31, 0.145], [2.84, 0.35, 0.192], [3.44, -0.16, 0.173], [3.93, 0.42, 0.118],
+    [4.43, -0.01, 0.16], [5.04, 0.69, 0.14], [5.43, -0.19, 0.133], [0.66, -0.43, 0.164],
+    [3.52, 1.01, 0.129], [0.88, 1.14, 0.094], [3.18, -0.64, 0.089], [4.18, -0.66, 0.097],
+    [2.09, 0.25, 0.07], [3.47, 0.53, 0.064], [4.07, -0.2, 0.057], [5.89, 0.72, 0.066],
+    [1.56, 0.3, 0.075], [0.27, -0.18, 0.07]
+  ]
+  spots.forEach(([a, t, r], k) => {
+    const c = k < 16 ? 0x12baba : 0xff9c1a
+    const edge = i => surface(a + cos(i * TAU / 14) * r / (0.631 * cos(t)),
+      t + sin(i * TAU / 14) * r / 0.84, 0.013)
+    for (let i = 0; i < 14; i++) {
+      v(surface(a, t, 0.014), c); v(edge(i), c); v(edge(i + 1), c)
+    }
+  })
+}
+function nest(b) {
+  b.at(pose(0, 0.12, 0, 0, PI * 0.5), () => b.ring(0, 0, 0, 0.651, 0.123, 0xf2a93c, 17, 5))
+  for (let i = 0; i < 13; i++) {
+    const a = i * TAU / 13
+    b.at(pose(sin(a) * 0.568, 0.145, cos(a) * 0.568, a, -0.19 - (i % 2) * 0.29, 0.13), () => {
+      b.ell(0, 0, 0.19, 0.185, 0.086, 0.313, i % 2 ? 0x5fc933 : 0x31ae54, 7, 4, true)
+    })
+  }
+}
+function dinoBody(b) {
+  b.ell(0, 0, -0.034, 0.528, 0.524, 0.782, scales, 18, 12)
+  b.ell(0, -0.142, 0.108, 0.48, 0.41, 0.683, 0xffe9ab, 16, 9)
+  b.ell(0, 0.249, 0.51, 0.392, 0.512, 0.34, scales)
+  b.ell(0, 0.245, 0.64, 0.353, 0.492, 0.261, 0xffefbf)
+  b.ell(0, 0.368, -0.018, 0.489, 0.166, 0.408, 0xff9c25)
+  b.ell(0, 0.403, -0.045, 0.448, 0.161, 0.404, 0xbc4929)
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      b.ell(side * (0.51 - 0.045 * i), 0.072 + 0.067 * i, -0.121 - i * 0.133,
+        0.022, 0.055 - i * 0.004, 0.052 - i * 0.006, 0xa8fad4, 7, 5)
+    }
+    b.beam([side * 0.473, 0.372, 0.014], [side * 0.536, -0.129, 0.025], 0.043, 0.035, cocoa, 7)
+    b.ball(side * 0.531, 0.04, 0.019, 0.069, gold, 8, 5)
+  }
+}
+function dinoHead(b) {
+  b.ell(0, 0.004, 0, 0.52, 0.495, 0.463, scales, 18, 11)
+  b.ell(0, -0.212, 0.274, 0.463, 0.244, 0.421, cream, 18, 10)
+  b.ell(0, -0.193, 0.404, 0.424, 0.11, 0.311, 0x604139)
+  b.ell(0, -0.088, 0.354, 0.476, 0.248, 0.359, 0x65e6b8, 18, 9)
+  for (const side of [-1, 1]) {
+    b.ell(side * 0.179, 0.009, 0.651, 0.044, 0.033, 0.027, teal, 8, 4)
+    b.ell(side * 0.353, 0.135, 0.224, 0.145, 0.174, 0.146, milk, 12, 8)
+    b.ell(side * 0.461, -0.052, 0.109, 0.056, 0.049, 0.097, 0xff987a, 9, 6)
+  }
+  eyes(b, 0.394, 0.15, 0.322, 0.078, 0.57)
+  // Petal-like crest with a yellow centre, echoed by the tail.
+  for (let i = -2; i <= 2; i++) {
+    const a = -i * 0.64
+    b.at(pose(-sin(a) * 0.447, cos(a) * 0.413, -0.185, 0, -0.36, a), () => {
+      b.ell(0, 0.016, 0, 0.163, 0.329, 0.118, v => blend(0xff9839, coral, smooth(0.07, 0.88, v[1])), 11, 7)
+      b.ell(0, 0.141, -0.108, 0.057, 0.11, 0.024, 0xffdb77, 7, 5)
+    })
+  }
+  b.ell(0, 0.41, 0.132, 0.119, 0.091, 0.134, lemon)
+  for (let i = 0; i < 3; i++) {
+    b.ell(0, 0.191 - 0.116 * i, -0.428, 0.122 - 0.016 * i, 0.121, 0.057, 0x069c90, 9, 5)
+  }
+}
+function dinoTail(b) {
+  const p = [[0, 0.01, -0.11], [0, -0.046, -0.481], [0, -0.01, -0.825], [0, 0.135, -1.096], [0, 0.26, -1.265]]
+  for (let i = 0; i < 4; i++) {
+    const r = 0.283 - 0.058 * i
+    b.beam(p[i], p[i + 1], r, r - 0.058, scales, 12)
+    b.ell(0, p[i][1] + r * 0.96, p[i][2] - 0.027, 0.089, 0.157 - i * 0.02, 0.126, i % 2 ? coral : gold, 8, 6)
+  }
+  for (let i = -1; i <= 1; i++) {
+    b.at(pose(i * 0.097, 0.237, -1.23, 0, -0.18, -i * 0.91), () => b.ell(0, 0, 0, 0.085, 0.19, 0.069, coral, 9, 5))
+  }
+}
+function dinoLeg(b) {
+  b.ell(0, -0.149, 0, 0.207, 0.294, 0.221, teal)
+  b.ell(0, -0.417, 0.044, 0.218, 0.164, 0.27, scales, 12, 6)
+  for (let i = -1; i <= 1; i++) b.ell(i * 0.114, -0.47, 0.226 - 0.027 * Math.abs(i), 0.062, 0.066, 0.081, cream, 7, 4)
+}
+function plum(b) {
+  b.ell(0, 0, 0, 0.475, 0.418, 0.455, v => blend(0x622bb0, 0xc46cff, (v[1] + 1) / 2), 14, 9)
+  b.ell(0, -0.115, 0.026, 0.46, 0.286, 0.448, 0x7d34ba)
+  for (const s of [-1, 1]) {
+    b.at(pose(s * 0.158, 0.024, 0.401, s * 0.35, 0, s * 0.28), () => {
+      b.ell(0, 0, 0, 0.12, 0.136, 0.046, milk, 9, 6)
+      b.box(0, 0.109, 0.049, 0.247, 0.053, 0.043, 0x451f60)
+    })
+    b.ball(s * 0.302, -0.083, 0.307, 0.048, 0xf779a2, 7, 5)
+    b.at(pose(0.141 * s, 0.458, -0.04, 0, 0, 0.34 * s), () => {
+      b.ell(0, 0, 0, 0.223, 0.092, 0.12, s < 0 ? 0x7bd732 : 0x19bc66, 9, 5)
+    })
+  }
+  eyes(b, 0.134, 0.021, 0.44, 0.053, 0.3)
+  b.ell(0, -0.135, 0.444, 0.075, 0.052, 0.033, coffee, 8, 5)
+  b.beam([0, 0.387, 0], [0.073, 0.678, 0], 0.049, 0.025, 0x449638)
+}
+function plumFoot(b) {
+  b.ell(0, 0, 0, 0.147, 0.106, 0.205, 0x4d286d, 8, 5)
+}
+function crab(b) {
+  b.ell(0, 0, -0.08, 0.534, 0.374, 0.473, 0xe6463f, 12, 7, true)
+  b.ell(0, -0.094, 0.004, 0.483, 0.244, 0.463, 0xff843e)
+  b.ell(0, -0.143, 0.079, 0.445, 0.201, 0.395, 0xffca62)
+  for (let i = -2; i <= 2; i++) {
+    const a = i * 0.59
+    b.beam([sin(a) * 0.39, cos(a) * 0.273, -0.126], [0.648 * sin(a), 0.571 * cos(a), -0.209],
+      0.131, 0.023, i % 2 ? 0xffec94 : 0xffb532, 6, false)
+  }
+  for (const s of [-1, 1]) {
+    b.ell(s * 0.205, 0.143, 0.286, 0.126, 0.174, 0.108, milk, 10, 6)
+    b.at(pose(s * 0.202, 0.279, 0.368, 0, 0, 0.32 * s), () => b.box(0, 0, 0, 0.269, 0.062, 0.072, 0x792142))
+    for (let i = -1; i <= 1; i++) {
+      b.beam([s * 0.35, -0.09, i * 0.207], [s * (0.72 - 0.055 * i * i), -0.39, i * 0.33],
+        0.103, 0.049, 0xe2422e, 6)
+    }
+  }
+  eyes(b, 0.183, 0.149, 0.375, 0.053, 0.28)
+  b.ell(0, -0.057, 0.449, 0.11, 0.053, 0.029, coffee, 9, 5)
+}
+function claw(b) {
+  b.ell(0, 0, 0, 0.197, 0.191, 0.174, 0xef4232, 9, 6)
+  for (const s of [-1, 1]) {
+    b.beam([s * 0.084, 0.071, 0], [s * 0.104, 0.286, 0.042], 0.129, 0.018, 0xff582b, 8)
+  }
+}
+function flier(b) {
+  b.ell(0, 0, 0, 0.376, 0.365, 0.54, 0x3b4bb4)
+  for (const z of [-0.276, -0.054]) {
+    b.at(pose(0, 0, z, 0, PI / 2), () => b.beam([0, -0.061, 0], [0, 0.061, 0],
+      z < -0.1 ? 0.31 : 0.379, z < -0.1 ? 0.36 : 0.389, lemon, 14))
+  }
+  b.ell(0, 0.046, 0.29, 0.419, 0.392, 0.359, 0x3b6add)
+  for (const s of [-1, 1]) {
+    b.ell(s * 0.168, 0.062, 0.58, 0.143, 0.161, 0.062, 0xfff9e1, 9, 6)
+    b.beam([s * 0.102, 0.32, 0.3], [s * 0.271, 0.57, 0.224], 0.041, 0.026, 0x343a87, 6)
+    b.ball(s * 0.271, 0.57, 0.224, 0.088, gold, 7, 5)
+  }
+  eyes(b, 0.147, 0.054, 0.63, 0.059, 0.26)
+  b.beam([0, -0.085, 0.609], [0, -0.091, 0.857], 0.112, 0.015, 0xff9f21, 7, false)
+}
+function wing(b) {
+  b.ell(0.313, 0, -0.064, 0.397, 0.067, 0.191, 0xbaefff, 10, 5)
+  b.ell(0.209, -0.042, -0.231, 0.288, 0.058, 0.129, 0x7edbe8, 9, 4)
+}
+function twinkle(b) {
+  b.mat(2, () => {
+    for (const x of [-1, 1]) for (const y of [-1, 1]) {
+      b.quad([0, 0, 0], [x * 0.77, 0, 0], [x * 0.19, y * 0.22, 0], [0, y, 0], 0xfffdb2)
+    }
+  })
+}
+function soft(b, mat, color) {
+  b.mat(mat, () => {
+    for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      b.v([x, 0, z], up, color, x, z)
+    }
+  })
+}
+function surge(b) {
+  b.ell(0, 0, 0, 0.35, 0.36, 0.39, 0x2debeb)
+  b.mat(2, () => {
+    b.ring(0, 0, -0.074, 0.364, 0.031, 0xb5ffff, 13, 4)
+    b.ell(-0.127, 0.181, -0.25, 0.081, 0.077, 0.07, 0xebffff, 7, 4)
+    for (let i = 0; i < 6; i++) {
+      b.ball(0.196 * cos(i * 2), 0.156 * sin(i * 2), -0.287 - i * 0.129, 0.137 - i * 0.016, i % 2 ? 0x76ffff : 0x1bcce7, 6, 4)
+    }
+  })
+}
+function swoosh(b) {
+  b.mat(2, () => {
+    for (let i = 0; i < 23; i++) {
+      const p = (i, offset) => {
+        const t = i / 23
+        const a = t * 4.16
+        const r = 1.67 - offset * sin(t * PI)
+        return [r * cos(a), t * 0.52, r * sin(a)]
+      }
+      b.quad(p(i, 0), p(i + 1, 0), p(i + 1, 0.15), p(i, 0.15), 0xfffcbb)
+      b.quad(p(i, 0.15), p(i + 1, 0.15), p(i + 1, 0.34), p(i, 0.34), 0xffb62c)
+    }
+  })
+}
+
+module.exports = {
+  heroHead, heroBody, heroArm, heroLeg, tail, scarf, fruit, shell, nest,
+  dinoHead, dinoBody, dinoLeg, dinoTail, plum, plumFoot, crab, claw, flier, wing,
+  twinkle, surge, swoosh,
+  shadow: b => soft(b, 7, 0x423035),
+  glow: b => soft(b, 8, 0xffef69)
+}
+
+},
+'./plants': function(module, require) {
+'use strict'
+
+const { TAU, trail, width, ground, bounds, randomSource, mix, signs, palms } = require('./island')
+const { pose, up, normal, tint, blend } = require('./mesh')
+const { sin, cos, PI, abs } = Math
+const greens = [0x11895c, 0x139e58, 0x30ac3e, 0x65c831, 0x1eaa61, 0x6abf30]
+
+function waving(b, p, n, color, amount) {
+  b.material = 3
+  b.v(p, n, color, amount)
+}
+
+// Two arched halves and a raised central rib. A few notches break the edges.
+function frond(b, length, breadth, rise, fall, color, splits, rng) {
+  const pieces = b.detail < 0.7 ? 3 : splits ? 9 : 4
+  const bend = (rng() - 0.5) * length * 0.39
+  const pos = (t, side, w = 1) => {
+    const shape = Math.pow(Math.max(0, sin(PI * t)), 0.68) * (1.12 - t * 0.42)
+    const dx = side * breadth * shape * w
+    return [dx + bend * t * t, rise * t * (2.5 - 1.52 * t) - fall * t * t - abs(dx) * 0.58, length * t]
+  }
+  const size = splits ? 0.13 : 0.029
+  for (const dir of [-1, 1]) {
+    for (let i = 0; i < pieces; i++) {
+      const t = i / pieces, u = (i + 1) / pieces
+      const a = pos(t, 0), d = pos(u, 0)
+      const p = pos(t, dir), q = pos(u, dir)
+      const c1 = blend(tint(color, 0.73), tint(color, 1.16), t)
+      const c2 = tint(color, 0.9 + u * 0.22)
+      const light = normal(d, p, i ? a : q, up)
+      const edge = splits && i > 1 && i < pieces - 1 && (i % 2 || rng() < 0.5)
+      const notch = edge ? pos(u - 0.052, dir, rng() * 0.34 + 0.23) : q
+      const v = (p, c, t) => waving(b, p, light, c, size * t * t)
+      v(a, c1, t); v(d, c2, u); v(notch, c2, u)
+      v(a, c1, t); v(p, c1, t); v(notch, c2, u)
+      if (edge) {
+        v(notch, c2, u); v(d, c2, u); v(q, c2, u)
+      }
+    }
+  }
+  b.material = 0
+}
+
+function palm(b, tree, index) {
+  const [x, z, s, leanX, leanZ] = tree
+  const rng = randomSource(3201 * (index + 1))
+  const h = (3.48 + rng() * 0.52) * s
+  const y = ground(x, z)
+  const trunk = t => [x + leanX * t ** 1.62, y + h * t, z + leanZ * t ** 1.62]
+  const r = t => s * (0.24 - t * 0.09 + 0.11 * (1 - t) ** 6)
+  const lowDetail = b.detail < 0.7
+  const bands = lowDetail ? 4 : 10
+  for (let i = 0; i < bands; i++) {
+    const t = i / bands, u = (i + 1) / bands
+    const bark = tint(0xb76a37, 0.88 + 0.1 * rng() + 0.1 * t)
+    b.beam(trunk(i === 0 ? 0 : t - 0.008), trunk(u), r(t), r(u) + 0.018, bark, 8, false, false)
+    if (!lowDetail) b.beam(trunk(u - 0.019), trunk(u + 0.004), r(u) + 0.026, r(u) + 0.012, 0xe7a661, 8, false, false)
+  }
+  if (!lowDetail) for (let i = 0; i < 5; i++) {
+    const a = TAU * i / 5
+    b.beam(trunk(0.135), [x + cos(a) * s * 0.6, y - 0.04, z + sin(a) * 0.55 * s],
+      0.14 * s, 0.079 * s, 0xa25e35, 6, false)
+  }
+  const crown = trunk(1)
+  b.at(pose(crown[0], crown[1], crown[2], index * 1.473, 0, 0, s), () => {
+    for (let i = 0; i < 11; i++) {
+      const low = i < 7
+      const yaw = low ? TAU * i / 7 : TAU * (i - 7) / 4 + 0.56
+      const col = low ? [0x259e40, 0x16a658, 0x5dbd32, 0x32ad3c][i % 4] : [0x83cb28, 0x64bb2b][i % 2]
+      b.at(pose(0, low ? 0 : 0.04, 0, yaw + rng() * 0.26, 0, rng() * 0.35 - 0.16), () => {
+        frond(b, (low ? 2.58 : 1.77) * (0.87 + rng() * 0.23),
+          low ? 0.59 : 0.44, low ? 0.99 : 1.36, low ? 1.71 + rng() * 0.88 : 1.13, col, true, rng)
+      })
+    }
+    if (!lowDetail) for (let i = 0; i < 4; i++) {
+      const a = i * TAU / 4
+      b.ell(sin(a) * 0.285, -0.14 - rng() * 0.26, cos(a) * 0.285, 0.213, 0.258,
+        0.22, i === 2 ? 0xc17d28 : 0x92512e, 8, 5, true)
+    }
+  })
+}
+
+function rosette(b, scale, rng, color) {
+  const leaves = 6 + Math.floor(rng() * 3)
+  for (let i = 0; i < leaves; i++) {
+    const s = scale * (0.79 + rng() * 0.34)
+    const c = color || greens[(rng() * greens.length) | 0]
+    b.at(pose(0, 0, 0, TAU * i / leaves + rng() * 0.35, 0, 0, s), () => {
+      frond(b, i % 3 === 0 ? 0.42 : 0.86, 0.22 + rng() * 0.073, 0.78 + rng() * 0.4,
+        i % 3 === 0 ? 0.04 : 0.6, c, false, rng)
+    })
+  }
+}
+function flower(b, x, y, z, size, color, angle, tilt = -0.56) {
+  b.at(pose(x, y, z, angle, tilt, 0, size), () => {
+    for (let i = 0; i < 5; i++) {
+      b.at(pose(0, 0, 0, TAU * i / 5), () => {
+        if (size < 0.176) {
+          b.quad([-0.382, 0.08, 0.48], [0, 0.14, 1.06], [0.382, 0.08, 0.48], [0, 0, 0], color, up)
+        } else b.ell(0, 0, 0.53, 0.388, 0.153, 0.51, color, 5, 3)
+      })
+    }
+    if (size < 0.176) b.quad([-0.416, 0.12, 0], [0, 0.12, 0.416], [0.416, 0.12, 0], [0, 0.12, -0.416], 0xffba17, up)
+    else b.ell(0, 0.135, 0, 0.337, 0.216, 0.337, 0xffc327, 6, 3)
+  })
+}
+function rock(b, x, z, r, rng) {
+  const c = [0x96acad, 0x91a1b0, 0xb8b7ab, 0xb7a08c][Math.floor(4 * rng())]
+  b.at(pose(x, ground(x, z) - r * 0.035, z, TAU * rng(), rng() * 0.27, 0), () => {
+    b.ell(0, 0, 0, r, r * (0.49 + rng() * 0.62), r * 0.75, c, 7, 5, true)
+  })
+}
+function grass(b, x, z, size, rng) {
+  const n = 3 + (rng() * 3 | 0)
+  const y = ground(x, z)
+  const color = rng() < 0.37 ? 0xb2e647 : 0x6bcc34
+  for (let blade = 0; blade < n; blade++) {
+    const a = rng() * TAU
+    const xx = x + (rng() - 0.5) * size, zz = z + (rng() - 0.5) * size
+    const len = size * (0.48 + rng() * 0.61)
+    const dx = cos(a) * 0.2 * size, dz = sin(a) * 0.2 * size
+    const p = [xx + dx, y - 0.038, zz + dz], q = [xx - dx, y - 0.038, zz - dz]
+    const r = [xx + 2.3 * dz, y + len, zz - 2.3 * dx]
+    const normal = [sin(a) * 0.7, 0.64, cos(a) * 0.7]
+    waving(b, p, normal, 0x39a337, 0)
+    waving(b, q, normal, 0x49aa34, 0)
+    waving(b, r, normal, color, 0.035)
+  }
+  b.material = 0
+}
+
+function meadow(b, from, to) {
+  const rng = randomSource(54819 + Math.floor(232 * from))
+  for (let i = 0; i < 18 * (to - from); ++i) {
+    const z = mix(from, to, rng()), edge = bounds(z)
+    const x = mix(edge[0] + 0.25, edge[1] - 0.25, rng())
+    const clearance = abs(x - trail(z)) - width(z)
+    if (clearance < 0.1) continue
+    const kind = rng()
+    if (kind < 0.095 && clearance > 1.3) {
+      const size = 0.35 + rng() * 0.81
+      if (kind < 0.031) rock(b, x, z, size * 0.69, rng)
+      else b.at(pose(x, ground(x, z) - 0.06, z, TAU * rng()), () => rosette(b, size, rng))
+    } else if (kind < 0.163 && clearance > 0.26) {
+      const color = [0xfffbdd, 0xff553f, 0xffbf09, 0xfff6ee, 0xff6479][rng() * 5 | 0]
+      for (let k = 0; k < 3; k++) {
+        const xx = x + 0.28 * cos(k * 2), zz = z + 0.25 * sin(k * 2)
+        flower(b, xx, ground(xx, zz) + 0.14, zz, 0.085 + 0.074 * rng(), color, rng() - 0.5)
+      }
+    } else grass(b, x, z, 0.097 + rng() * 0.18, rng)
+  }
+  // Larger flowering plants frame the beach and the switchbacks.
+  const clusters = [
+    [-3.24, -0.87, 1.05], [3.69, -1.14, 1.18], [-4.64, 1.42, 1.03],
+    [5.11, 2.31, 1.36], [4.52, 5.42, 1.06], [-3.14, 7.35, 0.76],
+    [-2.62, 11.84, 0.85], [4, 13.49, 1.3], [-6.35, 18.67, 1.1],
+    [0.42, 20.91, 1.3], [-6.67, 24.23, 0.93], [0.34, 29.73, 1],
+    [-2.04, 35.55, 0.7], [6.24, 37.47, 0.98], [1.58, 40.73, 1.28],
+    [7.41, 46.19, 0.96], [0.13, 50.35, 1.23], [4.35, 57.42, 1.28],
+    [-5.91, 58.19, 0.96], [-0.13, 61.76, 0.85], [0.41, 67.35, 1],
+    [-2.64, 72.56, 1.24], [6.33, 74.08, 0.96], [-0.62, 77.48, 1.1]
+  ]
+  for (const [x, z, s] of clusters) {
+    if (z < from || z >= to) continue
+    b.at(pose(x, ground(x, z) - 0.04, z, rng() * 0.7 - 0.35, 0, 0, s), () => {
+      rosette(b, 0.91, rng)
+      flower(b, 0.09, 0.78, -0.29, 0.31, 0xff493f, -0.63, -1.15)
+      flower(b, -0.32, 0.47, -0.32, 0.216, 0xffb312, 0.26, -0.96)
+      flower(b, 0.39, 0.52, -0.42, 0.2, 0xff8763, 0.1, -1.23)
+    })
+  }
+}
+
+module.exports = { palm, rosette, meadow, flower, grass }
+
+},
+'./props': function(module, require) {
+'use strict'
+const { PI, sin, cos, abs, max, min } = Math
+const { TAU, mix, randomSource, ground, goal, bounds } = require('./island')
+const { up, pose, blend, tint, normal } = require('./mesh')
+
+function post(b, x, y, z, h, r) {
+  b.beam([x, y - 0.13, z], [x, y + h, z], r, r * 0.93, 0xab5d2f, 8, false)
+  b.beam([x, y + h - r * 0.43, z], [x, y + h + r * 0.04, z], r * 1.02, r, 0xffc572, 8, false)
+  for (let i = 0; i < 2; i++) {
+    const a = h - 1.52 * r + i * r * 0.41
+    b.beam([x, y + a, z], [x, y + a + r * 0.34, z], r * 1.046, r * 1.085, 0xffde8a, 8)
+  }
+}
+
+function sign(b, spec) {
+  const [x, z, d] = spec
+  b.at(pose(x, ground(x, z), z, -0.19 * Math.sign(x), 0, d * -0.075), () => {
+    post(b, 0, 0, 0, 1.6, 0.104)
+    const wood = 0xd67b36
+    const h = 1.04
+    b.box(0, h, -0.082, 1.143, 0.621, 0.132, 0x8f4024)
+    b.box(0, h + 0.014, -0.153, 1.119, 0.558, 0.043, wood)
+    b.box(0, h + 0.273, -0.178, 1.089, 0.032, 0.024, 0xffbc61)
+    for (const side of [-1, 1]) {
+      b.ball(side * 0.48, h, -0.177, 0.038, 0x873d2b, 6, 4)
+    }
+    b.at(pose(0, h, -0.197, 0, 0, d === 0 ? 0 : -d * 1.23), () => {
+      const col = d ? 0xfff2c1 : 0xfff48a
+      b.box(0, -0.071, 0, 0.14, 0.311, 0.035, col)
+      b.tri([-0.239, 0.038, -0.021], [0.239, 0.038, -0.021], [0, 0.245, -0.021], col, [0, 0, -1])
+    })
+  })
+}
+
+function pennants(b, p, q, sag, num, flags) {
+  const colors = [0xff593e, 0xffc727, 0x0ac1bb, 0xff8647, 0xffe17a]
+  const at = t => [mix(p[0], q[0], t), mix(p[1], q[1], t) - 4 * t * (1 - t) * sag, mix(p[2], q[2], t)]
+  for (let i = 0; i < num; i++) {
+    const a = at(i / num), d = at((i + 1) / num)
+    b.beam(a, d, 0.021, 0.021, 0xffcb72, 5, true, false)
+    if (flags) {
+      const tip = at((i + 0.5) / num)
+      tip[1] -= 0.42
+      tip[2] -= 0.11
+      const color = colors[i % colors.length], n = [0, 0.4, -0.92]
+      b.mat(5, () => {
+        b.v(at((i + 0.08) / num), n, color, 0)
+        b.v(at((i + 0.92) / num), n, color, 0)
+        b.v(tip, n, color, 0.094)
+      })
+    }
+  }
+}
+
+function fence(b, z0, z1, side, flags) {
+  const num = Math.ceil((z1 - z0) / 2.18)
+  let prev
+  for (let i = 0; i <= num; i++) {
+    const z = mix(z0, z1, i / num), x = bounds(z)[side > 0 ? 1 : 0] - side * 0.54
+    const y = ground(x, z), h = flags ? 1.26 : 0.76
+    post(b, x, y, z, h, 0.093)
+    const p = [x, y + h - 0.153, z]
+    if (prev) pennants(b, prev, p, 0.2, 5, flags)
+    prev = p
+  }
+}
+function finish(b) {
+  b.at(pose(goal.x, ground(goal.x, goal.z), goal.z), () => {
+    b.beam([0, -0.085, 0], [0, 0.13, 0], 1.54, 1.33, 0xf38c2d, 24)
+    b.beam([0, 0.125, 0], [0, 0.189, 0], 1.36, 1.31, 0xffdb52, 24)
+    b.beam([0, 0.18, 0], [0, 0.214, 0], 1.157, 1.119, 0xffae27, 24)
+    b.at(pose(0, 0.219, 0, 0, PI / 2), () => b.ring(0, 0, 0, 0.81, 0.054, 0xfff09c, 20))
+    post(b, 0, 0, 0, 5.38, 0.105)
+    b.ball(0, 5.41, 0, 0.194, 0xffbf2f, 12)
+    b.beam([0, 0.151, 0], [0, 0.773, 0], 0.394, 0.167, 0xa14f37, 8)
+    for (const h of [0.34, 0.47, 0.62]) b.beam([0, h, 0], [0, h + 0.073, 0], 0.339, 0.318, 0xffb424)
+    b.mat(5, () => {
+      const p = (x, y, c, dz = 0) => b.v([x, y, dz], [0, 0.26, -1], c, x * 0.154, ground(goal.x, goal.z) + 4.25)
+      const col = 0xff3345
+      for (let i = 0; i < 20; i++) {
+        const x = i * 0.121 + 0.072, u = x + 0.121
+        const h = 3.43 + (x > 2.13 ? x - 2.13 : 0)
+        p(x, h, col); p(x, 5.07, col); p(u, 5.07, col)
+        p(u, 5.07, col); p(u, h, col); p(x, h, col)
+        p(x, 5.02, 0xffb329, -0.025); p(x, 5.125, 0xffb329, -0.025); p(u, 5.125, 0xffb329)
+        p(u, 5.125, 0xffb329, -0.025); p(u, 5.02, 0xffb329, -0.025); p(x, 5.02, 0xffb329)
+      }
+
+    })
+    for (const side of [-1, 1]) {
+      post(b, side * 3, 0, 1.6, 2.91, 0.12)
+      b.ball(side * 3, 2.91, 1.6, 0.166, 0xffbf2f)
+      pennants(b, [side * 3, 2.83, 1.6], [0, 3.13, 0], 0.58, 8, true)
+    }
+  })
+}
+
+// Distant, unwalkable sea stacks. Several asymmetric shelves keep their outline
+// distinct from the smooth playable grass ledges.
+function stack(b, x, z, r, h, seed, moss = true) {
+  const rng = randomSource(seed)
+  const n = 10
+  const outline = []
+  for (let i = 0; i < n; i++) {
+    const a = i * TAU / n, k = 0.76 + rng() * 0.3
+    outline.push([cos(a) * r * k, (rng() - 0.5) * 0.092, sin(a) * k * r * 0.89])
+  }
+  const col = [0x538499, 0x6495a4, 0x407782, 0x537888][seed % 4]
+  b.mat(6, () => {
+    const point = (p, s, t) => [x + p[0] * s + r * t * 0.17, -1.016 + h * t * (1 + p[1]), z + p[2] * s]
+    const bands = [[1, 0], [0.94, 0.068], [0.819, 0.15], [0.713, 0.64], [0.666, 0.91], [0.646, 0.97], [0.54, 1]]
+    const colors = [0xc3f7ee, 0x80adb1, col, tint(col, 1.12), moss ? 0x4aa667 : col, moss ? 0x89cd58 : 0x87afb8]
+    for (let i = 0; i < n; i++) {
+      const a = outline[i], d = outline[(i + 1) % n]
+      const shade = 0.86 + 0.16 * rng()
+      for (let j = 1; j < bands.length; j++) {
+        b.quad(point(a, ...bands[j - 1]), point(d, ...bands[j - 1]), point(d, ...bands[j]),
+          point(a, ...bands[j]), tint(colors[j - 1], shade), [a[0], 0.07, a[2]])
+      }
+      b.tri(point(a, 0.54, 1), point(d, 0.54, 1), [x + 0.14 * r, h * 1.024 - 1.016, z], colors[5], up)
+    }
+  })
+}
+function clouds(b) {
+  const rng = randomSource(30537)
+  b.mat(4, () => {
+    for (let i = 0; i < 22; i++) {
+      const a = i * TAU / 22
+      const x = 91 * sin(a), z = 41 + 91 * cos(a)
+      const h = 5.1 + rng() * 9.3, r = 2.1 + rng() * 4.9
+      b.at(pose(x, h, z, a, 0, 0, r), () => {
+        b.ell(0, -0.236, 0, 2.69, 0.362, 0.98, 0xffffff, 12, 6)
+        for (let k = 0; k < 5; k++) {
+          const xx = (k - 2) * 0.87, rr = 0.56 + rng() * 0.44
+          b.ell(xx, 0.05 + (k === 2 ? 0.45 : 0), rng() * 0.48, rr * 1.16, rr, rr, 0xffffff, 10, 7)
+        }
+      })
+    }
+  })
+}
+function horizon(b) {
+  for (const [i, spec] of [
+    [-26.2, 26.8, 4.1, 5.12], [-29.2, 30.8, 3.83, 6.7], [-22.4, 23.8, 2.12, 1.98],
+    [-62.3, 55.6, 8.7, 9.7], [-58.8, 49.1, 6.6, 6.9], [-25.5, 51, 4.8, 8.95],
+    [36.7, 36, 6.6, 6.45], [31.4, 31.7, 3.1, 3.26], [27.3, 29.9, 2.53, 1.75],
+    [52.8, 41, 10.3, 13.6], [48.1, 45.1, 5, 18.9], [23.2, 12.9, 4.65, 3.24],
+    [-14.4, -29, 6.46, 5.31], [-23.32, -33, 5.38, 7.12], [24, -34, 8, 9.12],
+    [46.75, -19.6, 13.1, 11.2], [22.6, 66.8, 5.78, 11.92], [26.2, 66.3, 3.13, 7.52],
+    [-33.3, 87, 9.5, 17.4], [-30.6, 82, 6.43, 12.06], [-15.2, 76, 3.8, 5.6],
+    [31.61, 117.6, 8.12, 13.6], [25.3, 119, 5.43, 6.58], [-23.12, 107.7, 5.32, 8.26],
+    [-30, 111, 4.4, 13.72], [-42, -1, 8.6, 11.32]
+  ].entries()) stack(b, ...spec, i * 31 + 51)
+}
+
+function falls(b) {
+  // A basalt outcrop on the western edge of the same island, near the bend.
+  stack(b, -5.9, 42.6, 5.4, 8.6, 37)
+  stack(b, -8.6, 41.43, 3.4, 10.1, 39)
+  stack(b, -4.87, 41.12, 3.2, 6.9, 12)
+  stack(b, -8.54, 38.25, 2.18, 4.45, 23)
+  const path = [[7.72, 40.23], [7.59, 39.28], [7.21, 38.59], [6.39, 38.01], [0, 37.12], [-1.04, 36.86]]
+  b.mat(9, () => {
+    for (let i = 1; i < path.length; i++) {
+      const vertex = (k, side) => {
+        const y = path[k][0]
+        b.v([-5.96 + side * (1.13 + 0.13 * k), y, path[k][1]], [0, 0, -1], 0x93eafc, y, side)
+      }
+      vertex(i - 1, -1); vertex(i - 1, 1); vertex(i, 1)
+      vertex(i, 1); vertex(i, -1); vertex(i - 1, -1)
+    }
+  })
+  b.mat(4, () => {
+    for (let i = 0; i < 11; i++) {
+      b.ell(-8.1 + i * 0.47, -0.92, 36.9 + sin(i * 7.51) * 0.66,
+        0.72, 0.66 + cos(i * 2.52) * 0.34, 0.89, 0xebffff, 8, 4)
+    }
+  })
+}
+
+function bird(b, flap) {
+  b.mat(2, () => {
+    for (const side of [-1, 1]) {
+      const tip = flap ? [side * 0.69, 0.32, -0.2] : [side * 0.64, -0.18, -0.19]
+      const p = [side * 0.292, 0.149, 0.076], q = [side * 0.32, 0.113, -0.187]
+      b.quad([0, 0, -0.089], q, p, [0, 0, 0.185], 0xffffff, up)
+      b.tri(p, q, tip, 0xf1fbff, up)
+    }
+    b.ell(0, -0.013, 0, 0.083, 0.072, 0.246, 0xfffaef, 6, 4)
+  })
+}
+module.exports = { horizon, clouds, sign, fence, finish, falls, bird }
+
+},
+'./renderer': function(module, require) {
+'use strict'
+
+const { stride, identity, mul } = require('./mesh')
+const { mix, randomSource } = require('./island')
+const shaders = require('./shaders')
+
+function noiseField() {
+  const size = 128, bytes = new Uint8Array(size * size * 4)
+  const rng = randomSource(2551)
+  const source = new Float32Array(size * size)
+  for (let i = 0; i < source.length; i++) source[i] = rng()
+  function sample(x, y, n) {
+    const u = x * n / size, v = y * n / size, ix = u | 0, iy = v | 0
+    const a = u - ix, b = v - iy, tx = a * a * (3 - 2 * a), ty = b * b * (3 - 2 * b)
+    const read = (i, j) => source[(j % n) * size + i % n]
+    return mix(mix(read(ix, iy), read(ix + 1, iy), tx), mix(read(ix, iy + 1), read(ix + 1, iy + 1), tx), ty)
+  }
+  let i = 0
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      bytes[i++] = 255 * (0.54 * sample(x, y, 8) + 0.28 * sample(x, y, 16) + 0.18 * sample(x, y, 32))
+      bytes[i++] = 255 * (0.72 * sample(x, y, 32) + 0.28 * sample(x, y, 64))
+      bytes[i++] = 255 * sample(x, y, 16)
+      bytes[i++] = 255
+    }
+  }
+  return bytes
+}
+function program(gl, vs, fs) {
+  const p = gl.createProgram()
+  for (const [type, code] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const shader = gl.createShader(type)
+    gl.shaderSource(shader, code)
+    gl.compileShader(shader)
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
+    gl.attachShader(p, shader)
+    gl.deleteShader(shader)
+  }
+  const names = ['aPos', 'aNormal', 'aColor', 'aInfo']
+  names.forEach((s, i) => gl.bindAttribLocation(p, i, s))
+  gl.linkProgram(p)
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p))
+  const u = { program: p }
+  for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) {
+    const name = gl.getActiveUniform(p, i).name
+    u[name] = gl.getUniformLocation(p, name)
+  }
+  return u
+}
+
+// Hash the actual float bits so seams with different normals or colours remain
+// distinct. WebGL 1 guarantees 16-bit element indices; chunk meshes fit in them.
+function indexMesh(data) {
+  const count = data.length / stride
+  if (count < 24 || count > 65535) return { data }
+  const raw = new Uint32Array(data.buffer, data.byteOffset, data.length)
+  let capacity = 1
+  while (capacity < count * 1.5) capacity *= 2
+  const slots = new Uint16Array(capacity), indices = new Uint16Array(count)
+  let n = 0
+  for (let i = 0; i < count; i++) {
+    const offset = i * stride
+    let hash = 0
+    for (let k = 0; k < stride; k++) hash = Math.imul((hash ^ raw[offset + k]), 0x01000193)
+    let p = (hash ^ (hash >>> 16)) & (capacity - 1)
+    while (slots[p]) {
+      const j = slots[p] - 1
+      let k = 0
+      while (k < stride && raw[offset + k] === raw[j * stride + k]) k++
+      if (k === stride) break
+      p = (p + 1) & (capacity - 1)
+    }
+    if (!slots[p]) {
+      if (i !== n) raw.copyWithin(n * stride, offset, offset + stride)
+      slots[p] = ++n
+    }
+    indices[i] = slots[p] - 1
+  }
+  return { data: data.subarray(0, n * stride), indices }
+}
+function createRenderer(gl, canvas = gl.canvas) {
+  const ocean = program(gl, shaders.screen, shaders.ocean)
+  const depth = program(gl, shaders.depthVertex, shaders.depthFragment)
+  const solid = program(gl, shaders.vertex, shaders.fragment)
+  const hud = program(gl, shaders.screen, shaders.overlay)
+  const array = gl.ARRAY_BUFFER, texture2D = gl.TEXTURE_2D
+  const frame = gl.FRAMEBUFFER
+  const shadowSize = Math.min(1024, gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))
+  const screenBox = gl.createBuffer()
+  gl.bindBuffer(array, screenBox)
+  gl.bufferData(array, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
+  function texture(filter, wrap) {
+    const tex = gl.createTexture()
+    gl.bindTexture(texture2D, tex)
+    gl.texParameteri(texture2D, gl.TEXTURE_MIN_FILTER, filter)
+    gl.texParameteri(texture2D, gl.TEXTURE_MAG_FILTER, filter)
+    gl.texParameteri(texture2D, gl.TEXTURE_WRAP_S, wrap)
+    gl.texParameteri(texture2D, gl.TEXTURE_WRAP_T, wrap)
+    return tex
+  }
+  function pixels(w, h, bytes) {
+    gl.texImage2D(texture2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
+  }
+  const noise = texture(gl.LINEAR, gl.REPEAT)
+  pixels(128, 128, noiseField())
+  const shadow = texture(gl.NEAREST, gl.CLAMP_TO_EDGE)
+  pixels(shadowSize, shadowSize, null)
+  const lightMap = gl.createFramebuffer(), depthBuffer = gl.createRenderbuffer()
+  gl.bindFramebuffer(frame, lightMap)
+  gl.framebufferTexture2D(frame, gl.COLOR_ATTACHMENT0, texture2D, shadow, 0)
+  gl.bindRenderbuffer(gl.RENDERBUFFER, depthBuffer)
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, shadowSize, shadowSize)
+  gl.framebufferRenderbuffer(frame, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthBuffer)
+  if (gl.checkFramebufferStatus(frame) !== gl.FRAMEBUFFER_COMPLETE) throw Error('无法创建光影缓冲区')
+  gl.bindFramebuffer(frame, null)
+  const ui = texture(gl.LINEAR, gl.CLAMP_TO_EDGE)
+  const sceneTexture = texture(gl.LINEAR, gl.CLAMP_TO_EDGE)
+  const target = gl.createFramebuffer(), sceneDepth = gl.createRenderbuffer()
+  let worldWidth = 0, worldHeight = 0
+  function setupTarget(w, h) {
+    gl.bindFramebuffer(frame, target)
+    if (w !== worldWidth || h !== worldHeight) {
+      gl.bindTexture(texture2D, sceneTexture)
+      pixels(w, h, null)
+      gl.framebufferTexture2D(frame, gl.COLOR_ATTACHMENT0, texture2D, sceneTexture, 0)
+      gl.bindRenderbuffer(gl.RENDERBUFFER, sceneDepth)
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h)
+      gl.framebufferRenderbuffer(frame, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, sceneDepth)
+      if (gl.checkFramebufferStatus(frame) !== gl.FRAMEBUFFER_COMPLETE) throw Error('无法创建场景缓冲区')
+      worldWidth = w
+      worldHeight = h
+    }
+    gl.viewport(0, 0, w, h)
+  }
+
+  function upload(source) {
+    const { data, indices } = indexMesh(source)
+    const geo = { buffer: gl.createBuffer(), count: source.length / stride }
+    gl.bindBuffer(array, geo.buffer)
+    gl.bufferData(array, data, gl.STATIC_DRAW)
+    if (indices) {
+      geo.indices = gl.createBuffer()
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, geo.indices)
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW)
+    }
+    return geo
+  }
+  function screenPass(prog) {
+    gl.useProgram(prog.program)
+    gl.bindBuffer(array, screenBox)
+    for (let i = 1; i <= 3; i++) gl.disableVertexAttribArray(i)
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+    gl.disable(gl.DEPTH_TEST)
+  }
+  const objects = []
+  // Native mini-game GL implementations can require a Float32Array here.
+  const matrix = new Float32Array(16)
+  function setMatrix(location, values) {
+    matrix.set(values)
+    gl.uniformMatrix4fv(location, false, matrix)
+  }
+  function setVector(location, v) {
+    gl.uniform3f(location, v[0], v[1], v[2])
+  }
+  function submit(geometry, transform = identity, casts = true, glow = 0, blend = false) {
+    objects.push({ geometry, transform, casts, glow, blend })
+  }
+  function geometryPass(prog, camera, time, shadowPass) {
+    gl.useProgram(prog.program)
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthMask(true)
+    setVector(prog.uFocus, camera.focus)
+    gl.uniform1f(prog.uTime, time)
+    if (!shadowPass) {
+      setMatrix(prog.uView, camera.view)
+      setVector(prog.uEye, camera.eye)
+      gl.uniform1i(prog.uNoise, 0)
+      gl.activeTexture(gl.TEXTURE1)
+      gl.bindTexture(texture2D, shadow)
+      gl.uniform1i(prog.uShadow, 1)
+      gl.uniform1f(prog.uPixel, 1 / shadowSize)
+      gl.activeTexture(gl.TEXTURE0)
+    }
+    for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i)
+    let current = null
+    function draw(o) {
+      const geo = o.geometry
+      if (current !== geo) {
+        gl.bindBuffer(array, geo.buffer)
+        for (let i = 0; i < 4; i++) gl.vertexAttribPointer(i, 3, gl.FLOAT, false, stride * 4, i * 12)
+        if (geo.indices) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, geo.indices)
+        current = geo
+      }
+      setMatrix(prog.uModel, o.transform)
+      if (!shadowPass) gl.uniform1f(prog.uFlash, o.glow)
+      if (geo.indices) gl.drawElements(gl.TRIANGLES, geo.count, gl.UNSIGNED_SHORT, 0)
+      else gl.drawArrays(gl.TRIANGLES, 0, geo.count)
+    }
+    for (const o of objects) if (shadowPass ? o.casts : !o.blend) draw(o)
+    if (!shadowPass) {
+      gl.enable(gl.BLEND)
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+      gl.depthMask(false)
+      for (const o of objects) if (o.blend) draw(o)
+      gl.depthMask(true)
+      gl.disable(gl.BLEND)
+    }
+  }
+  let useBytes = false, hudWidth = 0, hudHeight = 0
+  function paintHud(layer) {
+    screenPass(hud)
+    gl.bindTexture(texture2D, ui)
+    if (layer.dirty) {
+      const c = layer.canvas
+      if (!useBytes) {
+        try {
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+          if (c.width !== hudWidth || c.height !== hudHeight) {
+            gl.texImage2D(texture2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c)
+            hudWidth = c.width
+            hudHeight = c.height
+          } else {
+            gl.texSubImage2D(texture2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, c)
+          }
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+        } catch (_) {
+          // Some hosts only accept pixels from an offscreen canvas.
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+          useBytes = true
+        }
+      }
+      if (useBytes) {
+        const data = layer.ctx.getImageData(0, 0, c.width, c.height).data
+        pixels(c.width, c.height, new Uint8Array(data.buffer, data.byteOffset, data.byteLength))
+      }
+      layer.dirty = false
+    }
+    gl.uniform1i(hud.uImage, 0)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(texture2D, sceneTexture)
+    gl.uniform1i(hud.uScene, 1)
+    gl.uniform2f(hud.uTexel, 1 / worldWidth, 1 / worldHeight)
+    gl.uniform1f(hud.uStraight, useBytes ? 1 : 0)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    gl.activeTexture(gl.TEXTURE0)
+  }
+  function render(camera, time, layer, scale = 1) {
+    const w = gl.drawingBufferWidth || canvas.width
+    const h = gl.drawingBufferHeight || canvas.height
+    gl.bindFramebuffer(frame, lightMap)
+    gl.viewport(0, 0, shadowSize, shadowSize)
+    gl.clearColor(1, 1, 1, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    geometryPass(depth, camera, time, true)
+    setupTarget(Math.round(w * scale), Math.round(h * scale))
+    gl.clear(gl.DEPTH_BUFFER_BIT)
+    screenPass(ocean)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(texture2D, noise)
+    gl.uniform1i(ocean.uNoise, 0)
+    setVector(ocean.uEye, camera.eye)
+    setVector(ocean.uRight, mul(camera.right, 1 / camera.fx))
+    setVector(ocean.uUp, mul(camera.up, 1 / camera.fy))
+    setVector(ocean.uDir, camera.dir)
+    gl.uniform1f(ocean.uTime, time)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    geometryPass(solid, camera, time, false)
+    gl.bindFramebuffer(frame, null)
+    gl.viewport(0, 0, w, h)
+    paintHud(layer)
+    objects.length = 0
+  }
+  return { upload, submit, render }
+}
+module.exports = { createRenderer }
+
+},
+'./runtime': function(module, require) {
+'use strict'
+
+const { newGame, step, fixedStep } = require('./world')
+const { layout, controls } = require('./controls')
+const { newCamera, follow } = require('./camera')
+const { createRenderer } = require('./renderer')
+const { createScene } = require('./scene')
+const { createCast } = require('./cast')
+const { createHud } = require('./hud')
+const { createAudio } = require('./audio')
+
+function mount(host) {
+  const canvas = host.canvas
+  const game = {
+    world: newGame(), cam: newCamera(), layout: layout(host.view()),
+    audio: createAudio(host.makeAudio), keyboard: host.keyboard, paused: false,
+    ended: () => game.world.phase === 'lost' || game.world.phase === 'won',
+    restart() {
+      game.world = newGame()
+      game.cam = newCamera()
+      game.paused = false
+      game.input.clear()
+      resetTime()
+      game.audio.play('click')
+    },
+    pause() {
+      if (game.ended()) return
+      game.paused = !game.paused
+      game.input.clear()
+      resetTime()
+      game.audio.play('click')
+    }
+  }
+  game.input = controls(game)
+  const hud = createHud(host.hudCanvas)
+  const { min, max, round, sqrt } = Math
+  let gl, renderer, drawScene, drawCast, last = null, carry = 0, hidden = false, lost = false
+  let aspect = 1, redraw = true, sceneScale = 1, lowerLimit = 1
+  let samples = 0, seconds = 0
+  function resetTime() {
+    last = null
+    carry = 0
+    samples = seconds = 0
+    redraw = true
+  }
+  // Cap the cost of the 3D pass on slower GPUs. Keep text, touch coordinates
+  // and the fixed-rate simulation independent of the dynamic render target.
+  function measure(dt) {
+    if (dt <= 0 || dt > 0.2) return
+    seconds += dt
+    if (++samples < 24) return
+    const mean = seconds / samples
+    if (mean > 0.042) {
+      sceneScale = max(lowerLimit, sceneScale * (mean > 0.066 ? 0.79 : 0.9))
+    } else if (mean < 0.022) sceneScale = min(1, sceneScale + 0.074)
+    samples = seconds = 0
+  }
+  function resize() {
+    const view = host.view()
+    if (!view.width || !view.height) return
+    aspect = view.width / view.height
+    const ratio = min(view.dpr || 1, 2, sqrt(1540000 / (view.width * view.height)))
+    const width = max(1, round(view.width * ratio)), height = max(1, round(view.height * ratio))
+    if (width !== canvas.width) canvas.width = width
+    if (height !== canvas.height) canvas.height = height
+    lowerLimit = min(1, max(0.62, sqrt(319000 / (width * height))))
+    sceneScale = 1
+    game.layout = layout(view)
+    hud.resize(game.layout, max(1.5, (view.dpr || 1) * game.layout.k))
+    game.input.clear()
+    resetTime()
+  }
+  function initialize() {
+    resize()
+    gl = canvas.getContext('webgl', {
+      alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false
+    })
+    if (!gl) throw new Error('无法启动 WebGL，请换用支持硬件加速的浏览器或设备')
+    renderer = createRenderer(gl, canvas)
+    drawScene = createScene(renderer)
+    drawCast = createCast(renderer)
+    lost = false
+  }
+  function frame() {
+    if (hidden || lost) return
+    const now = host.now()
+    const dt = last === null ? 0 : min(0.25, max(0, (now - last) * 0.001))
+    last = now
+    const w = game.world
+    if (!game.paused) {
+      if (w.phase === 'playing' || w.phase === 'ready') measure(dt)
+      carry += dt
+      while (carry + 1e-9 >= fixedStep) {
+        step(w, game.input.read(fixedStep))
+        carry -= fixedStep
+      }
+      for (const sound of w.sounds) game.audio.play(sound)
+      w.sounds.length = 0
+    }
+    const layer = hud.draw(game)
+    if (!redraw && !layer.dirty && (game.paused || game.ended() && w.endTime > 3.5)) return
+    const camera = follow(game.cam, w, game.paused ? 0 : dt, aspect)
+    drawScene(camera, w)
+    drawCast(camera, w)
+    renderer.render(camera, w.t, layer, w.phase === 'ready' ? 1 : sceneScale)
+    redraw = false
+    if (host.present) host.present(game)
+  }
+  function hide() {
+    hidden = true
+    if (game.world.phase === 'playing') game.paused = true
+    game.input.clear()
+    resetTime()
+  }
+  function show() {
+    hidden = false
+    resetTime()
+  }
+  initialize()
+  return {
+    frame, resize, hide, show, key: game.input.key, pointer: game.input.pointer,
+    contextLost() { hide(); lost = true },
+    contextRestored() { initialize(); show() }
+  }
+}
+module.exports = { mount }
+
+},
+'./scene': function(module, require) {
+'use strict'
+
+const { sin, cos, abs, hypot, max } = Math
+const { steps, ledges, palms, signs, goal, fences } = require('./island')
+const { mesh, pose, identity } = require('./mesh')
+const { palm, meadow } = require('./plants')
+const { land, terrace, mesa, trailDetails } = require('./terrain')
+const { sign, fence, finish, clouds, horizon, falls, bird } = require('./props')
+
+function createScene(renderer) {
+  const store = (build, detail = 1) => renderer.upload(mesh(b => {
+    b.detail = detail
+    build(b)
+  }))
+  const pieces = []
+  function group(build, x, z, radius, casts = true, far = 61) {
+    pieces.push({ geo: store(build), x, z, radius, casts, far })
+  }
+  const cuts = [-8, 0, 8, 16, steps[0].z, 31, 39, 47, steps[1].z, 63, 71, 79, 86]
+  for (let i = 1; i < cuts.length; i++) {
+    const a = cuts[i - 1], b = cuts[i], mid = (a + b) / 2
+    pieces.push({
+      geo: store(m => land(m, a, b)), low: store(m => land(m, a, b, true)),
+      x: 0, z: mid, radius: 11, casts: false, far: 74
+    })
+    group(m => {
+      trailDetails(m, a, b)
+      meadow(m, a, b)
+    }, 0, mid, 9, true, 20)
+  }
+  for (const s of steps) group(b => terrace(b, s), 0, s.z, 12)
+  for (const l of ledges) group(b => mesa(b, l), l.x, l.z, l.rz + 1.3)
+  for (const s of signs) group(b => sign(b, s), s[0], s[1], 1.7, true, 36)
+  for (const f of fences) {
+    group(b => fence(b, ...f), f[2] * 7, (f[1] + f[0]) / 2, 8, true, 40)
+  }
+  group(finish, goal.x, goal.z, 6, true, 70)
+  group(b => b.at(pose(-3.86, 0, 0), falls), -9, 42, 12, false, 77)
+  const trees = palms.map((p, i) => ({
+    tree: store(b => palm(b, p, i)), low: store(b => palm(b, p, i), 0.52), x: p[0], z: p[1], h: p[2], dx: p[3], dz: p[4]
+  }))
+  const sky = store(clouds, 0.62)
+  const rocks = store(horizon)
+  const gull = [store(b => bird(b, false)), store(b => bird(b, true))]
+  const submit = renderer.submit
+  return (cam, w) => {
+    const t = w.t
+    submit(sky, pose(0, cam.eye[1] * 0.74, 0), false)
+    submit(rocks, identity, false)
+    const c = cos(cam.yaw), s = sin(cam.yaw), eye = cam.eye
+    for (const o of pieces) {
+      const x = o.x - eye[0], z = o.z - eye[2]
+      const d = x * s + z * c
+      if (d < -o.radius || d > o.far + o.radius) continue
+      if (abs(x * c - z * s) > d / cam.fx + 1.7 * o.radius) continue
+      submit(o.low && d > 26 ? o.low : o.geo, identity, o.casts && d < 15 + o.radius)
+    }
+    for (const o of trees) {
+      const x = o.x - eye[0], z = o.z - eye[2]
+      const d = x * s + z * c, horiz = x * c - z * s
+      if (d < 0.64 || d > 47 || abs(horiz) > d / cam.fx + 5) continue
+      if (d < 5.78 && (abs(horiz) < 1.56 || hypot(o.dx + x, o.dz + z) < 4.67 * o.h)) continue
+      submit(d < 21 ? o.tree : o.low, identity, d < 18.3)
+    }
+    for (let i = 0; i < 9; i++) {
+      const a = t * 0.142 + i * 2.32
+      submit(gull[sin(t * 5.42 + i * 4.69) > 0.37 ? 1 : 0],
+        pose(sin(a) * 21 + (i % 2 ? 11 : -11), 5 + i * 0.52 + sin(t * 1.1 + i) * 0.63,
+          cos(a) * 11.26 + i * 10.18, a + 1.57, 0, -0.26), false)
+    }
+  }
+}
+module.exports = { createScene }
+
+},
+'./shaders': function(module, require) {
+'use strict'
+
+// WebGL 1 / GLSL ES 1.00. No depth textures, float textures or other extensions.
+const screen = `
+attribute vec2 aPos;
+varying vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0., 1.);
+}`
+const precision = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+`
+// Resolve high contrast diagonal edges before compositing the crisp 2D HUD.
+// Sample along the apparent edge, with a limit on how far colours can spread.
+const overlay = precision + `
+varying vec2 vUv;
+uniform sampler2D uImage, uScene;
+uniform float uStraight;
+uniform vec2 uTexel;
+float luma(vec3 c) { return dot(c,vec3(.299,.587,.114)); }
+vec3 resolve(vec2 uv) {
+  vec3 m = texture2D(uScene,uv).rgb;
+  vec2 d = uTexel * .68;
+  float nw = luma(texture2D(uScene,uv+vec2(-d.x, d.y)).rgb);
+  float ne = luma(texture2D(uScene,uv+d).rgb);
+  float sw = luma(texture2D(uScene,uv-d).rgb);
+  float se = luma(texture2D(uScene,uv+vec2(d.x,-d.y)).rgb);
+  float lo = min(luma(m),min(min(ne,nw),min(se,sw)));
+  float hi = max(luma(m),max(max(ne,nw),max(se,sw)));
+  if (hi-lo < max(.048,hi*.095)) return m;
+  vec2 along = vec2(nw+ne-sw-se, nw+sw-ne-se);
+  float longest = max(max(abs(along.x),abs(along.y)),.035);
+  vec2 delta = along * (uTexel * .816) / longest;
+  vec3 smoothColor = (texture2D(uScene,uv+delta).rgb + texture2D(uScene,uv-delta).rgb) * .5;
+  float weight = smoothstep(.04,.28,hi-lo)*.67;
+  return mix(m, smoothColor, weight);
+}
+void main() {
+  vec4 hud = texture2D(uImage,vec2(vUv.x,1.-vUv.y));
+  vec3 scene = resolve(vUv);
+  gl_FragColor = vec4(scene*(1.-hud.a)+hud.rgb*mix(1.,hud.a,uStraight),1.);
+}`
+const ocean = precision + `
+varying vec2 vUv;
+uniform vec3 uEye, uRight, uUp, uDir;
+uniform sampler2D uNoise;
+uniform float uTime;
+void main() {
+  vec2 clip = 2. * vUv - 1.;
+  vec3 ray = normalize(uDir + uRight * clip.x + uUp * clip.y);
+  float sun = max(0., dot(ray, normalize(vec3(-.46, .54, .8))));
+  vec3 haze = vec3(.74,.953,1.);
+  vec3 result;
+  if (ray.y > -.002) {
+    float h = max(0.,ray.y);
+    result = mix(haze,vec3(.17,.70,.996),1.-exp(-h * 7.2));
+    result += vec3(.55,.34,.105) * pow(sun, 22.);
+  } else {
+    float depth = (-1.04-uEye.y) / ray.y;
+    vec2 p = uEye.xz + depth * ray.xz;
+    vec2 flow = vec2(uTime * .008, uTime * .014);
+    vec3 swell = texture2D(uNoise,p * .026 - flow * .2).rgb;
+    vec3 waves = texture2D(uNoise, p * vec2(.066,.13) + flow).rgb;
+    float shoal = smoothstep(.14,.84,swell.r*.85 + waves.r*.31);
+    vec3 dark = vec3(.035,.59,.87);
+    vec3 light = vec3(.16,.925,.87);
+    vec3 sea = mix(dark,light,shoal);
+    sea += (.08*waves.g-.033) * vec3(.53,.93,1.);
+    vec2 q = p * vec2(.067,.26) + .025 * waves.rg;
+    float trace = texture2D(uNoise, q + flow).g;
+    float crest = texture2D(uNoise, q.yx - flow).r;
+    float sunbeam = pow(max(0.,dot(normalize(vec3(ray.x,0.,ray.z)),normalize(vec3(-.48,0.,1.)))),5.);
+    float sparkle = smoothstep(.77,.87,trace*.6 + crest*.4 + .07 * sunbeam);
+    float lines = 1.-smoothstep(.008,.026,abs(trace-.6));
+    sea = mix(sea, vec3(.91,1.,1.), clamp(sparkle + lines * smoothstep(.58,.77,crest)*.7,0.,1.));
+    sea = mix(sea,vec3(.085,.632,.849),smoothstep(17.,75.,depth)*.87);
+    result = mix(sea,haze,smoothstep(44.,220.,depth)*.82);
+  }
+  gl_FragColor = vec4(result, 1.);
+}`
+
+// The light projection is a shear onto the horizontal plane. y is the light
+// depth, packed into two ordinary colour channels for broad device support.
+const common = `
+attribute vec3 aPos, aNormal, aColor, aInfo;
+uniform mat4 uModel;
+uniform float uTime;
+uniform vec3 uFocus;
+vec3 place() {
+  vec3 p = (uModel * vec4(aPos, 1.)).xyz;
+  if (aInfo.x == 3.) {
+    p.x += sin(uTime*1.81 + p.z*1.43 + p.x*.54) * aInfo.y;
+    p.z += cos(uTime*2.26 + p.x*.82) * aInfo.y * .7;
+  }
+  if (aInfo.x == 5.) {
+    p.z += sin(p.x*3.2 - uTime*4.3) * aInfo.y;
+    p.y += sin(p.x*3.7 - uTime*4.1) * aInfo.y * .51;
+  }
+  return p;
+}
+vec3 sunProjection(vec3 pos) {
+  vec3 p = pos-uFocus;
+  return vec3((p.xz + vec2(.58,.32) * p.y) / 26., -p.y / 42.) + .5;
+}`
+const depthVertex = common + `
+void main(){
+  gl_Position = vec4(sunProjection(place()) * 2. - 1., 1.);
+}`
+const depthFragment = precision + `
+void main() {
+  vec2 d = fract(gl_FragCoord.z * vec2(1.,255.));
+  gl_FragColor = vec4(d.x - d.y / 255., d.y,0.,1.);
+}`
+
+const vertex = common + `
+uniform mat4 uView;
+uniform vec3 uEye;
+uniform float uFlash;
+varying vec3 vColor, vPosition, vInfo, vShadow;
+varying vec2 vLight;
+void main() {
+  vec3 pos = place();
+  vPosition = pos;
+  
+  vInfo = aInfo;
+  vec3 n = normalize(mat3(uModel) * aNormal);
+  vShadow = sunProjection(pos + .049*n);
+  vec3 view = normalize(uEye - pos);
+  vec3 l = normalize(vec3(-.58,1.,-.32));
+  float d = dot(n,l);
+  float diffuse = smoothstep(-.5,.83,d);
+  float rim = pow(1.-clamp(dot(n,view),0.,1.),3.)*max(.0,n.y*.8+.2);
+  float shine = pow(max(0.,dot(normalize(l+view),n)),20.);
+  vec3 skylight = mix(vec3(.64,.69,.815),vec3(.98,1.,1.04),.5+.5*n.y);
+  vec3 light = skylight * .83 + vec3(.355,.29,.19) * diffuse;
+  vec3 accent = vec3(.22,.29,.31)*rim + vec3(.102,.09,.071)*shine;
+  vColor = aColor * light + accent;
+  if (aInfo.x == 1.) {
+    vColor = light;
+  } else if (aInfo.x == 2. || aInfo.x >= 7.) {
+    vColor = aColor;
+  } else if (aInfo.x == 4.) {
+    vColor = mix(vec3(.775,.908,.994),vec3(1.),smoothstep(-.85,.35,d+n.y*.5));
+  }
+  vColor += uFlash * vec3(1.1,.81,.58);
+  vLight = vec2(length(pos-uEye),clamp(.45+d,.05,1.));
+  gl_Position = uView * vec4(pos,1.);
+}`
+const fragment = precision + `
+varying vec3 vColor, vPosition, vInfo, vShadow;
+varying vec2 vLight;
+uniform sampler2D uNoise, uShadow;
+uniform float uPixel, uTime;
+float occluded(vec2 dp) {
+  vec2 depth = texture2D(uShadow,vShadow.xy + dp*uPixel).rg;
+  return step(depth.x + depth.y / 255. + .0011 + .0011 * (1.-vLight.y), vShadow.z);
+}
+float shade() {
+  float edge = max(abs(vShadow.x-.5),abs(vShadow.y-.5));
+  if (edge > .5) return 0.;
+  float value = occluded(vec2(-.94,.30)) + occluded(vec2(.30,.94))
+    + occluded(vec2(.94,-.30)) + occluded(vec2(-.30,-.94));
+  return value * .25 * (1.-smoothstep(.438,.495,edge));
+}
+vec3 pathColor() {
+  vec2 p = vPosition.xz;
+  vec3 a = texture2D(uNoise,p * .047).rgb;
+  vec3 b = texture2D(uNoise,p * .192).rgb;
+  float detail = a.r*.6 + b.g*.14 + a.g*.16 + b.r*.1;
+  float field = smoothstep(.22,.82,detail) * .8 + .21*smoothstep(.43,.46,b.r);
+  vec3 grass = mix(vec3(.298,.71,.23),vec3(.64,.86,.265),field);
+  float d = abs(vInfo.y) - vInfo.z + (b.r-.5)*.32 + (a.g-.5)*.5;
+  float dust = smoothstep(.29,.71,detail);
+  vec3 sand = mix(vec3(.943,.722,.392),vec3(1.,.834,.517),dust);
+  sand += (.041*smoothstep(.52,.548,b.g)-.018) * vec3(.39,.79,1.);
+  sand += vec3(.018,.055,.05) * smoothstep(-.5,-.1,d);
+  vec3 edge = mix(sand,vec3(.774,.843,.296),smoothstep(-.04,.04,d));
+  return mix(edge,grass,smoothstep(.116,.22,d)) * vec3(.96,.969,1.);
+}
+void main() {
+  vec3 c = vColor;
+  float mode = floor(vInfo.x+.5);
+  float alpha = 1.;
+  if (mode == 1.) c *= pathColor();
+  if (mode == 7. || mode == 8.) {
+    float r2 = dot(vInfo.yz,vInfo.yz);
+    alpha = pow(max(0.,1.-r2),2.) * (mode == 7. ? .48 : .68);
+  }
+  if (mode == 5. && vInfo.z > 0.) {
+    vec2 xy = vec2(vInfo.y/.154-1.21, vPosition.y - vInfo.z -
+      sin(vPosition.x*3.7 - uTime*4.1) * vInfo.y * .51);
+    float a = mod(atan(xy.x,xy.y) + .62832,1.25664) - .62832;
+    float r = length(xy) * (cos(a) + 2.38 * abs(sin(a)));
+    c = mix(vec3(1.,.96,.6), c, smoothstep(.585,.616,r));
+  }
+  if (mode == 9.) {
+    float t = vInfo.y * .28 - uTime * .46;
+    vec3 wave = texture2D(uNoise,vec2(vInfo.z*.38,t)).rgb;
+    c = mix(vec3(.11,.74,.933),vec3(.91,1.,1.),smoothstep(.36,.72,wave.g*.35 + wave.r*.65));
+  }
+  if ((mode < 2. || mode == 3. || mode == 5.) && vLight.x < 31.) {
+    c *= 1.-shade()*vec3(.38,.295,.157);
+  }
+  float depth = max(0.,vLight.x-8.);
+  float fog = 1.-exp(-depth*depth*.00052);
+  if (mode == 4.) fog *= .12;
+  if (mode == 6.) fog = .1 + .89 * (1.-exp(-depth*.0135));
+  c = mix(c,vec3(.737,.935,.99),fog);
+  gl_FragColor = vec4(c,alpha);
+}`
+module.exports = { screen, overlay, ocean, depthVertex, depthFragment, vertex, fragment }
+
+},
+'./terrain': function(module, require) {
+'use strict'
+
+const { TAU, bounds, base, width, trail, ground, ledges, mix, randomSource } = require('./island')
+const { up, normal, tint } = require('./mesh')
+const { sin, cos, min, max } = Math
+
+function turf(b, a, d, out, footA, footD, seed, outD = out) {
+  const wave = sin(seed * 15.12) * 0.5 + 0.5
+  const endA = footA === undefined ? -1.45 : footA
+  const endD = footD === undefined ? -1.45 : footD
+  const coast = footA === undefined
+  const deep = min(a[1] - endA, d[1] - endD)
+  const slice = (p, offset, y, v) => [p[0] + v[0] * offset, y, p[2] + v[2] * offset]
+  let prevA = a, prevD = d
+  function band(o, h1, h2, col) {
+    const p = slice(a, o, h1, out), q = slice(d, o, h2, outD)
+    b.quad(prevA, p, q, prevD, col, out)
+    prevA = p
+    prevD = q
+  }
+  const lip = min(0.135, deep * 0.15)
+  band(lip, a[1] - lip * 0.44, d[1] - lip * 0.44, tint(0xa1dd43, 0.95 + wave * 0.08))
+  band(lip, a[1] - lip * 1.72, d[1] - lip * 1.72, 0x67bd39)
+  band(0.045, a[1] - lip * 2.25, d[1] - lip * 2.25, 0x409842)
+  const dirt = [0xb96639, 0xbd6739, 0xcd7d43, 0xb86c3b, 0xd7884c]
+  if (coast) {
+    const shelf = min(0.34, deep * 0.16)
+    band(0, a[1] - shelf - 0.14, d[1] - shelf - 0.14, 0x995136)
+    band(0.18, mix(a[1], endA, 0.52), mix(d[1], endD, 0.52), dirt[seed % 5])
+    band(0.3, min(-0.49, mix(a[1], endA, 0.78)), min(-0.49, mix(d[1], endD, 0.78)), tint(0xfcb45d, 0.91 + wave * 0.12))
+    band(1.08, -0.94, -0.94, 0xffdd90)
+    band(1.54, -1.06, -1.06, 0xffedb0)
+    band(1.61, -1.07, -1.07, 0xeaffff)
+  } else {
+    band(0, mix(a[1], endA, 0.51), mix(d[1], endD, 0.51), 0xa65636)
+    band(0.035, mix(a[1], endA, 0.91), mix(d[1], endD, 0.91), dirt[seed % 5])
+    band(0.09, endA - 0.08, endD - 0.08, 0xe8a261)
+  }
+}
+
+function land(b, from, to, low = false) {
+  const columns = low ? 12 : 25, rows = Math.ceil((to - from) * (low ? 0.55 : 1.67))
+  let last = null
+  for (let k = 0; k <= rows; k++) {
+    const z = mix(from, to, k / rows)
+    const edge = bounds(z), middle = trail(z), half = width(z)
+    const row = []
+    for (let j = 0; j <= columns; j++) {
+      const x = mix(edge[0], edge[1], j / columns)
+      const h = base(x, z, from)
+      const p = [x, h, z]
+      const n = [(h - base(x + 0.1, z, from)) * 10, 1, (h - base(x, z + 0.1, from)) * 10]
+      row.push([p, n, 0xffffff, x - middle, half])
+    }
+    if (k) {
+      b.mat(1, () => {
+        for (let j = 0; j < columns; j++) {
+          b.v(...last[j])
+          b.v(...row[j])
+          b.v(...row[j + 1])
+          b.v(...row[j + 1])
+          b.v(...last[j + 1])
+          b.v(...last[j])
+        }
+      })
+      turf(b, last[0][0], row[0][0], [-1, 0, 0], undefined, undefined, k)
+      turf(b, last[columns][0], row[columns][0], [1, 0, 0], undefined, undefined, k)
+    }
+    if (z === -8 || z === 86) {
+      for (let j = 0; j < columns; j++) turf(b, row[j][0], row[j + 1][0], [0, 0, z < 0 ? -1 : 1], undefined, undefined, j)
+    }
+    last = row
+  }
+}
+
+function terrace(b, s) {
+  const edge = bounds(s.z), n = Math.ceil((edge[1] - edge[0]) / 0.55)
+  const vertex = i => {
+    const x = mix(edge[0], edge[1], i / n)
+    return [x, base(x, s.z), s.z]
+  }
+  for (let i = 0; i < n; i++) {
+    const a = vertex(i), d = vertex(i + 1)
+    turf(b, a, d, [0, 0, -1], a[1] - s.h, d[1] - s.h, i)
+  }
+  // Double chevrons inlaid in the two earthen steps.
+  for (const offset of [-1.05, 0, 1.05]) {
+    const x = trail(s.z) + offset, y = base(x, s.z) - s.h * 0.62
+    for (const side of [-1, 1]) {
+      const z = s.z - 0.068
+      b.mat(2, () => b.quad([x, y + 0.15, z], [x + side * 0.25, y - 0.008, z],
+        [x + side * 0.25, y - 0.13, z], [x, y + 0.027, z], 0xffea9c, [0, 0, -1]))
+    }
+  }
+}
+function mesa(b, l) {
+  const n = 24
+  const at = (i, s) => {
+    const a = i * TAU / n
+    const x = l.x + cos(a) * l.rx * s, z = l.z + sin(a) * l.rz * s
+    return [x, base(x, z) + l.h, z]
+  }
+  for (let i = 0; i < n; i++) {
+    const angle = i * TAU / n, next = (i + 1) * TAU / n
+    const a = at(i, 1), d = at(i + 1, 1)
+    turf(b, a, d, [cos(angle), 0, sin(angle)], a[1] - l.h, d[1] - l.h, i, [cos(next), 0, sin(next)])
+    const p = at(i, 0.62), q = at(i + 1, 0.62)
+    b.quad(a, d, q, p, 0x89d448, up)
+    b.tri(p, q, at(0, 0), 0x90d448, up)
+  }
+}
+
+function trailDetails(b, from, to) {
+  const rng = randomSource(73 + Math.floor(from * 8))
+  for (let i = 0; i < (to - from) * 5; i++) {
+    const z = mix(from, to, rng())
+    const x = trail(z) + (rng() - 0.5) * width(z) * 1.94
+    const size = 0.032 + rng() ** 2 * 0.13
+    const col = [0xe4aa5b, 0xffe397, 0xffe6a0, 0xeeaf5c, 0xffd880][i % 5]
+    const pos = (dx, dz) => [x + dx, base(x + dx, z + dz, z) + 0.011, z + dz]
+    b.quad(pos(-size, 0), pos(-size * 0.2, size * 0.63), pos(size, 0.24 * size),
+      pos(size * 0.23, -size * 0.65), col, up)
+    if (rng() < 0.24) b.tri(pos(size, size), pos(size * 1.5, size * 1.4), pos(1.8 * size, size), col, up)
+  }
+}
+module.exports = { land, terrace, mesa, trailDetails }
+
+},
+'./world': function(module, require) {
+'use strict'
+
+const {
+  TAU, clamp, mix, randomSource, playableBounds, ground, steps, goal, egg,
+  fruitSpots, nests, obstacles
+} = require('./island')
+const { abs, sin, cos, sqrt, min, max, atan2, PI } = Math
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+const angle = a => atan2(sin(a), cos(a))
+const fixedStep = 1 / 60
+const WALK = 4.6, RIDE = 7.4, GRAVITY = 22
+const STEP_HEIGHT = 0.21
+const MOUNT_REACH = 2.55, SPIN_REACH = 2.36
+const DRAIN = 1.5
+const starColors = [0xffd23b, 0xffffca, 0xff983b]
+const foamColors = [0x1ee7d2, 0x99fff1, 0xffffff, 0x52c6ff]
+const flowerColors = [0xff7554, 0xffe657, 0x32edc5, 0xf674c2, 0xffffee]
+
+function makeFruit(x, z, i, rise = 0) {
+  return { x, z, y: ground(x, z), phase: i * 1.94, rise, eaten: false }
+}
+function newGame() {
+  const player = {
+    x: 0, z: 0, y: ground(0, 0), yaw: PI * 0.84, vx: 0, vz: 0, vy: 0,
+    grounded: true, grace: 0.1, jumpBuffer: 0, attackBuffer: 0, attack: 0, cooldown: 0, spin: 0,
+    riding: false, invulnerable: 0, hit: 0, stride: 0, run: 0, land: 0, mount: 0,
+    stamina: 100
+  }
+  return {
+    phase: 'ready', t: 0, elapsed: 0, endTime: 0,
+    player, fruits: fruitSpots.map((a, i) => makeFruit(a[0], a[1], i)),
+    egg: { ...egg, y: ground(egg.x, egg.z), broken: false },
+    dino: null, projectiles: [], particles: [],
+    enemies: nests.map(([type, x, z, span, phase], i) => ({
+      type, id: i, x, z, y: ground(x, z), home: { x, z }, span, phase, yaw: PI,
+      hp: type === 1 ? 2 : 1, hurt: 0, stride: 0, chase: false, death: 0, lift: 0
+    })),
+    random: randomSource(20261213), note: '', noteTime: 0, flash: 0, gain: 0, gainTime: 0,
+    stats: { fruits: 0, enemies: 0, rides: 0, blocks: 0 },
+    sounds: [], lastGasp: false
+  }
+}
+
+function notify(w, text, time = 1.6) {
+  w.note = text
+  w.noteTime = time
+}
+function canRide(w) {
+  return !!w.dino && !w.player.riding && dist(w.player, w.dino) <= MOUNT_REACH &&
+    abs(w.player.y - w.dino.y) < 1.65
+}
+function hint(w, yaw) {
+  const p = w.player
+  if (w.noteTime > 0) return w.note
+  if (w.phase === 'ready') return '摇杆移动  /  跳跃  /  攻击  /  骑乘'
+  if (!w.egg.broken && dist(p, w.egg) < 4.3) {
+    return dist(p, w.egg) < SPIN_REACH ? '按「攻击」打碎斑点蛋' : '再靠近斑点蛋一些'
+  }
+  if (canRide(w)) return '按「骑乘」骑上花冠龙'
+  if (steps.some(s => s.z - p.z < (p.riding ? 5 : 4) && s.z - p.z > 0)) return '向前移动，跳上草台'
+  if (p.stamina < 28) return '体力不足，快去捡水果！'
+  if (p.z > 74) return '靠近红旗就能通关'
+  if (abs(angle(yaw)) > 0.7) return '轻点旗帜标记回正视角'
+  return ''
+}
+function burst(w, at, height, colors, count, power = 1) {
+  const random = w.random
+  for (let i = 0; i < count && w.particles.length < 118; i++) {
+    const a = random() * TAU, speed = power * (0.52 + random() * 2.58)
+    const life = 0.32 + random() * 0.46
+    w.particles.push({
+      x: at.x, y: at.y + height, z: at.z, vx: cos(a) * speed, vz: sin(a) * speed,
+      vy: power * (1.7 + random() * 3.6), size: 0.04 + random() * 0.09,
+      life, color: colors[i % colors.length], a
+    })
+  }
+}
+function updateEffects(w, dt) {
+  w.t += dt
+  w.noteTime = max(0, w.noteTime - dt)
+  w.flash = max(0, w.flash - dt)
+  w.gainTime = max(0, w.gainTime - dt)
+  let num = 0
+  for (const e of w.particles) {
+    e.life -= dt
+    if (e.life <= 0) continue
+    e.x += e.vx * dt
+    e.z += e.vz * dt
+    e.y += e.vy * dt
+    e.vy -= dt * 10
+    w.particles[num++] = e
+  }
+  w.particles.length = num
+  if (w.dino) w.dino.hatch = max(0, w.dino.hatch - dt)
+  for (const f of w.fruits) f.rise = max(0, f.rise - dt)
+  for (const e of w.enemies) {
+    e.hurt = max(0, e.hurt - dt)
+    e.death = max(0, e.death - dt)
+    e.lift = e.type === 2 ? 0.59 + sin(w.t * 4.1 + e.phase) * 0.17 : 0
+  }
+}
+
+// Each simulation step is short enough to test the two axes independently.
+// Leaving a ledge is free. Approaching it requires the feet to clear its top.
+function moveAxis(p, axis, step, clearance) {
+  if (step === 0) return
+  let x = p.x, z = p.z
+  if (axis === 'x') x += step
+  else z = clamp(z + step, -6.9, 84.9)
+  const edge = playableBounds(z, p.riding ? 0.59 : 0.42)
+  x = clamp(x, edge[0], edge[1])
+  if (ground(x, z) > p.y + clearance) return
+  if (p.riding !== undefined) {
+    const leading = Math.sign(step) * (p.riding ? 0.47 : 0.285)
+    const edgeHeight = axis === 'x' ? ground(x + leading, z) : ground(x, z + leading)
+    if (edgeHeight > p.y + clearance) return
+  }
+  p.x = x
+  p.z = z
+}
+function separate(p, cx, cz, r, clearance = STEP_HEIGHT) {
+  const x = p.x - cx, z = p.z - cz
+  if (abs(z) >= r || abs(x) >= r) return
+  const d = sqrt(x * x + z * z)
+  if (d < r && d > 0) {
+    moveAxis(p, 'x', x * (r / d - 1), clearance)
+    moveAxis(p, 'z', z * (r / d - 1), clearance)
+  }
+}
+function walk(p, dx, dz, radius, clearance = STEP_HEIGHT) {
+  moveAxis(p, 'x', dx, clearance)
+  moveAxis(p, 'z', dz, clearance)
+  for (const o of obstacles) separate(p, o[0], o[1], radius + o[2], clearance)
+}
+// Bump into the nest from the trail without being pushed around its curved
+// edge. Lateral input still lets the player walk around it on either side.
+function bump(p, oldX, oldZ, obj, radius) {
+  if (dist(p, obj) >= radius) return
+  if (Math.hypot(oldX - obj.x, oldZ - obj.z) < radius) {
+    separate(p, obj.x, obj.z, radius)
+    return
+  }
+  if (abs(p.x - obj.x) < abs(oldX - obj.x)) p.x = oldX
+  if (abs(p.z - obj.z) < abs(oldZ - obj.z)) p.z = oldZ
+}
+function ride(w) {
+  const p = w.player, d = w.dino
+  if (p.riding) {
+    p.riding = false
+    d.x = p.x
+    d.z = p.z
+    d.yaw = p.yaw + 0.3
+    d.y = ground(p.x, p.z)
+    // Place the parked companion beside the rider, without crossing a cliff.
+    const a = p.yaw + PI / 2
+    for (const off of [0, PI, PI / 2, -PI / 2]) {
+      const x = p.x + sin(a + off) * 1.44
+      const z = p.z + cos(a + off) * 1.44
+      const b = playableBounds(z, 0.68), y = ground(x, z)
+      if (z > -7 && z < 85 && x > b[0] && x < b[1] &&
+          abs(y - d.y) < 0.5 && !obstacles.some(o => Math.hypot(x - o[0], z - o[1]) < 0.9)) {
+        Object.assign(d, { x, z, y })
+        break
+      }
+    }
+    p.vy = max(p.vy, 3.4)
+    p.grounded = false
+    p.mount = p.attack = 0
+    notify(w, '已下龙，靠近可再次骑乘', 1.25)
+    w.sounds.push('off')
+  } else if (canRide(w)) {
+    p.riding = true
+    p.mount = 0.32
+    d.from = { x: d.x, y: d.y, z: d.z, yaw: d.yaw }
+    p.attack = p.attackBuffer = p.cooldown = 0
+    w.stats.rides++
+    burst(w, p, 0.42, foamColors, 14, 0.93)
+    notify(w, '花冠龙会喷水，还能挡一次伤害', 2.35)
+    w.sounds.push('ride')
+  } else {
+    notify(w, !w.egg.broken ? '先用攻击打碎斑点蛋' : d ? '再靠近花冠龙一些' : '花冠龙已为你挡下伤害')
+  }
+}
+function hatch(w) {
+  const e = w.egg
+  e.broken = true
+  w.dino = { x: e.x, z: e.z, y: e.y, yaw: PI * 0.75, hatch: 0.46 }
+  burst(w, e, 0.92, [0xfff7d4, 0x14c3b4, 0xffbe49, 0xffffff], 28, 1.37)
+  w.sounds.push('hatch')
+  notify(w, '花冠龙破壳啦！按「骑乘」上龙', 2)
+}
+function strike(w, e, damage) {
+  if (e.hp <= 0 || e.hurt > 0) return
+  e.hp = max(0, e.hp - damage)
+  e.hurt = 0.23
+  burst(w, e, 0.65 + e.lift, starColors, e.hp ? 6 : 13, 0.86)
+  if (e.hp === 0) {
+    w.stats.enemies++
+    e.death = 0.28
+    w.fruits.push(makeFruit(e.x, e.z, e.id, 0.34))
+    w.sounds.push('defeat')
+  } else {
+    const a = atan2(e.x - w.player.x, e.z - w.player.z)
+    walk(e, sin(a) * 0.61, cos(a) * 0.61, 0.35)
+    e.y = ground(e.x, e.z)
+    w.sounds.push('hit')
+  }
+}
+function attack(w) {
+  const p = w.player
+  if (!p.riding) {
+    p.spin++
+    p.cooldown = 0.4
+    p.attack = 0.32
+    w.sounds.push('spin')
+    return
+  }
+  p.cooldown = 0.36
+  p.attack = 0.25
+  let a = p.yaw, best = 9, target = null
+  for (const e of w.enemies) {
+    if (e.hp <= 0) continue
+    const d = dist(e, p), dir = atan2(e.x - p.x, e.z - p.z)
+    if (d < best && (d < 2.1 || abs(angle(dir - p.yaw)) < 0.76)) {
+      best = d
+      a = dir
+      target = e
+    }
+  }
+  const speed = 16.8
+  const vy = target ? (target.y + target.lift + 0.54 - p.y - 1.1) * speed / max(1.35, best) : -0.64
+  w.projectiles.push({
+    x: p.x + sin(a) * 0.72, z: p.z + cos(a) * 0.72, y: p.y + 1.12,
+    vx: sin(a) * speed, vz: cos(a) * speed, vy, life: 0.56
+  })
+  w.sounds.push('splash')
+}
+
+function updateAttacks(w, dt) {
+  const p = w.player
+  if (!p.riding && p.attack > 0.065) {
+    if (!w.egg.broken && dist(p, w.egg) < SPIN_REACH && abs(p.y - w.egg.y) < 1.52) hatch(w)
+    for (const e of w.enemies) {
+      if (e.spin !== p.spin && dist(e, p) < SPIN_REACH && abs(p.y - e.y - e.lift) < 1.32) {
+        e.spin = p.spin
+        strike(w, e, 1)
+      }
+    }
+  }
+  let num = 0
+  for (const q of w.projectiles) {
+    q.x += dt * q.vx
+    q.z += dt * q.vz
+    q.y += dt * q.vy
+    q.life -= dt
+    if (q.y + 0.17 < ground(q.x, q.z)) q.life = 0
+    for (const e of w.enemies) {
+      if (e.hp > 0 && dist(e, q) < 0.93 && abs(q.y - e.y - e.lift - 0.54) < 0.96) {
+        strike(w, e, 2)
+        q.life = 0
+        break
+      }
+    }
+    if (q.life > 0) w.projectiles[num++] = q
+    else burst(w, q, 0, foamColors, 9, 0.82)
+  }
+  w.projectiles.length = num
+}
+function hurt(w, e) {
+  const p = w.player
+  if (p.invulnerable > 0) return
+  p.invulnerable = 1.85
+  const a = atan2(p.x - e.x, p.z - e.z)
+  p.vx = sin(a) * 5
+  p.vz = cos(a) * 5
+  p.vy = max(p.vy, 3.25)
+  p.grounded = false
+  p.hit = 0.23
+  if (p.riding) {
+    p.riding = false
+    p.attack = p.mount = 0
+    w.dino = null
+    w.stats.blocks++
+    burst(w, p, 0.86, foamColors, 27, 1.36)
+    notify(w, '花冠龙挡下一击，体力未受损！', 1.95)
+    w.sounds.push('block')
+  } else {
+    p.stamina -= 24
+    w.flash = 0.32
+    burst(w, p, 0.95, starColors, 11, 0.95)
+    notify(w, '受击！体力 −24', 1.15)
+    w.sounds.push('damage')
+  }
+}
+
+function updateEnemies(w, dt) {
+  const p = w.player
+  for (const e of w.enemies) {
+    if (e.hp <= 0 || e.hurt > 0) continue
+    const d = dist(p, e)
+    const wave = e.phase + w.t * (e.type === 2 ? 1.57 : 1.17)
+    const reach = e.type === 1 ? 4.4 : e.type === 2 ? 5.6 : 3.9
+    e.chase = d < reach && dist(p, e.home) < reach + 1.9 && abs(p.y - e.y) < 2.2
+    const x = (e.chase ? p.x : e.home.x + e.span * sin(wave)) - e.x
+    const z = (e.chase ? p.z : e.home.z + 0.54 * cos(wave)) - e.z
+    const distance = Math.hypot(x, z)
+    const speed = e.chase ? [1.83, 1.52, 2.64][e.type] : 1.12
+    const stride = min(distance, speed * dt)
+    if (distance > 0.01) {
+      e.yaw += angle(atan2(x, z) - e.yaw) * min(1, dt * 10)
+      walk(e, x / distance * stride, z / distance * stride, 0.34, e.type === 2 ? 1.38 : STEP_HEIGHT)
+      e.y = ground(e.x, e.z)
+      e.stride += stride * 5.5
+    }
+    if (dist(e, p) < (p.riding ? 1.08 : 0.82) &&
+        p.y < e.y + e.lift + 0.8 && p.y + 1.12 > e.y + e.lift) {
+      hurt(w, e)
+      separate(e, p.x, p.z, 0.77)
+      e.y = ground(e.x, e.z)
+    }
+  }
+}
+
+function movePlayer(w, dt, cmd) {
+  const p = w.player
+  p.invulnerable = max(0, p.invulnerable - dt)
+  p.hit = max(0, p.hit - dt)
+  p.land = max(0, p.land - dt)
+  p.mount = max(0, p.mount - dt)
+  p.cooldown = max(0, p.cooldown - dt)
+  p.attack = max(0, p.attack - dt)
+  p.jumpBuffer = cmd.jump ? 0.16 : max(0, p.jumpBuffer - dt)
+  p.attackBuffer = cmd.attack ? 0.105 : max(0, p.attackBuffer - dt)
+  p.grace = p.grounded ? 0.1 : max(0, p.grace - dt)
+  let dx = cmd.x || 0, dz = cmd.z || 0
+  const len = Math.hypot(dx, dz)
+  if (len > 1) { dx /= len; dz /= len }
+  if (len > 0.05) p.yaw += angle(atan2(dx, dz) - p.yaw) * (1 - Math.exp(-18 * dt))
+  if (cmd.ride) ride(w)
+  if (p.jumpBuffer > 0 && p.grace > 0 && !p.hit) {
+    p.vy = p.riding ? 9.13 : 8.55
+    p.jumpBuffer = p.grace = 0
+    p.grounded = false
+    w.sounds.push('jump')
+    burst(w, p, 0.05, [0xffecaf, 0xfff6d5], 6, 0.56)
+  }
+  if (p.attackBuffer && p.cooldown <= 0 && p.hit <= 0) {
+    p.attackBuffer = 0
+    attack(w)
+  }
+  const speed = p.riding ? RIDE : WALK
+  const accel = p.hit > 0 ? 3.2 : p.grounded ? 20 : 11
+  p.vx = mix(p.vx, dx * speed, 1 - Math.exp(-dt * accel))
+  p.vz = mix(p.vz, dz * speed, 1 - Math.exp(-dt * accel))
+  const x = p.x, z = p.z
+  p.vy -= GRAVITY * dt
+  p.y += p.vy * dt
+  walk(p, p.vx * dt, p.vz * dt, p.riding ? 0.46 : 0.33)
+  if (!w.egg.broken) bump(p, x, z, w.egg, 1.18)
+  if (w.dino && !p.riding && abs(p.y - w.dino.y) < 1.26) {
+    if (w.dino.hatch > 0) bump(p, x, z, w.dino, 1.18)
+    else separate(p, w.dino.x, w.dino.z, 1.066)
+  }
+  const floor = ground(p.x, p.z)
+  if (p.y <= floor || (p.grounded && p.y < floor + 0.14)) {
+    if (!p.grounded && p.vy < -3.5) {
+      p.land = 0.17
+      burst(w, p, 0.03, [0xffebc2, 0xfff3d9], 6, 0.63)
+    }
+    p.grounded = true
+    p.y = floor
+    p.vy = 0
+  } else p.grounded = false
+  const stride = Math.hypot(p.x - x, p.z - z)
+  p.run = mix(p.run, clamp(stride / (dt * speed), 0, 1), 1 - Math.exp(-dt * 16))
+  p.stride += stride * (p.riding ? 2.72 : 3.38)
+  if (p.riding) Object.assign(w.dino, { x: p.x, z: p.z, y: p.y, yaw: p.yaw })
+}
+
+function collect(w) {
+  const p = w.player
+  for (const f of w.fruits) {
+    if (f.eaten || f.rise > 0.2 || abs(f.z - p.z) > 1.69) continue
+    if (dist(f, p) > (p.riding ? 1.69 : 1.56) || p.y < f.y - 0.86 || p.y > f.y + 1.32) continue
+    f.eaten = true
+    w.stats.fruits++
+    w.gain = min(19, 100 - Math.ceil(p.stamina))
+    w.gainTime = 0.54
+    p.stamina = min(100, p.stamina + 19)
+    burst(w, f, 0.56, starColors, 11, 0.78)
+    w.sounds.push('fruit')
+  }
+}
+
+function step(w, cmd = {}) {
+  const dt = fixedStep
+  updateEffects(w, dt)
+  if (w.phase === 'won' || w.phase === 'lost') {
+    w.endTime += dt
+    if (w.phase === 'won' && w.endTime < 2.5 && w.t % 0.24 < dt) {
+      burst(w, goalPoint, 2.8, flowerColors, 11, 1.38)
+    }
+    return
+  }
+  if (w.phase === 'ready') {
+    if (!cmd.x && !cmd.z && !cmd.jump && !cmd.attack && !cmd.ride) return
+    w.phase = 'playing'
+  }
+  w.elapsed += dt
+  const p = w.player
+  p.stamina -= dt * DRAIN
+  movePlayer(w, dt, cmd)
+  updateAttacks(w, dt)
+  updateEnemies(w, dt)
+  collect(w)
+  if (p.stamina < 22 && !w.lastGasp) w.sounds.push('low')
+  w.lastGasp = p.stamina < 22
+  if (p.stamina <= 0) {
+    p.stamina = 0
+    w.phase = 'lost'
+    w.sounds.push('lost')
+  } else if (dist(p, goal) < 2.16) {
+    w.phase = 'won'
+    w.sounds.push('won')
+    burst(w, goalPoint, 2.5, flowerColors, 48, 1.86)
+  }
+}
+const goalPoint = { ...goal, y: ground(goal.x, goal.z) }
+module.exports = { newGame, step, fixedStep, canRide, hint, angle, goalPoint }
+
+}
+};
+const loaded = Object.create(null);
+function require(id) {
+  if (!loaded[id]) {
+    const slot = {exports: {}};
+    loaded[id] = slot;
+    factories[id](slot, require);
+  }
+  return loaded[id].exports;
+}
+
+const canvas = document.getElementById('play')
+const notice = document.getElementById('notice')
+const live = document.getElementById('state')
+const Audio = window.AudioContext || window.webkitAudioContext
+function view() {
+  const css = getComputedStyle(document.getElementById('safe'))
+  const inset = name => parseFloat(css['padding' + name]) || 0
+  return {
+    width: canvas.clientWidth, height: canvas.clientHeight, dpr: window.devicePixelRatio || 1,
+    safe: { top: inset('Top'), bottom: inset('Bottom'), left: inset('Left'), right: inset('Right') }
+  }
+}
+function present(game) {
+  const w = game.world
+  const note = game.paused ? '已暂停。回车继续。' :
+    w.phase === 'won' ? '通关成功！回车再玩一次。' :
+    w.phase === 'lost' ? '体力耗尽。回车重新挑战。' :
+    w.noteTime > 0 ? w.note : w.player.riding ? '骑乘中，按 J 喷水。' : '沿水果前进，攻击斑点蛋。'
+  if (live.textContent !== note) live.textContent = note
+}
+function run() {
+  const { mount } = require('./runtime')
+  const hudCanvas = document.createElement('canvas')
+  hudCanvas.getContext('2d', { willReadFrequently: true })
+  const app = mount({
+    canvas, hudCanvas, view, present,
+    now: () => performance.now(), makeAudio: Audio ? () => new Audio() : null,
+    keyboard: !matchMedia('(pointer: coarse)').matches
+  })
+  const pointer = (id, type, x, y) => app.pointer(id, type, x, y)
+  const opts = { passive: false }
+  if (window.PointerEvent) {
+    canvas.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      e.preventDefault()
+      if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId)
+      pointer(e.pointerId, 'down', e.clientX, e.clientY)
+    }, opts)
+    for (const type of ['move', 'up', 'cancel']) {
+      canvas.addEventListener('pointer' + type, e => {
+        e.preventDefault()
+        pointer(e.pointerId, type, e.clientX, e.clientY)
+      }, opts)
+    }
+    canvas.addEventListener('lostpointercapture', e => pointer(e.pointerId, 'cancel', 0, 0))
+  } else {
+    for (const type of ['start', 'move', 'end', 'cancel']) {
+      canvas.addEventListener('touch' + type, e => {
+        e.preventDefault()
+        const action = type === 'start' ? 'down' : type === 'end' ? 'up' : type
+        for (const t of e.changedTouches) pointer(t.identifier, action, t.clientX, t.clientY)
+      }, opts)
+    }
+  }
+  for (const type of ['keydown', 'keyup']) {
+    window.addEventListener(type, e => {
+      if (e.ctrlKey || e.altKey || e.metaKey) return
+      if (e.repeat || app.key(e.code, type === 'keydown')) e.preventDefault()
+    })
+  }
+  canvas.addEventListener('contextmenu', e => e.preventDefault())
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); app.contextLost() })
+  canvas.addEventListener('webglcontextrestored', app.contextRestored)
+  window.addEventListener('resize', app.resize)
+  window.addEventListener('blur', app.hide)
+  window.addEventListener('focus', app.show)
+  window.addEventListener('pagehide', app.hide)
+  window.addEventListener('pageshow', app.show)
+  document.addEventListener('visibilitychange', () => document.hidden ? app.hide() : app.show())
+  function frame() {
+    app.frame()
+    requestAnimationFrame(frame)
+  }
+  frame()
+  notice.hidden = true
+}
+try {
+  run()
+} catch (err) {
+  notice.textContent = '无法启动游戏。请使用支持 WebGL 的浏览器，并打开硬件加速。'
+  console.error(err)
+}
+
+  })()
+  </script>
+</body>
+</html>
