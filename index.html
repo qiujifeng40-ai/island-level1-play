@@ -19,7 +19,7 @@
   </style>
 </head>
 <body>
-  <canvas id="play" tabindex="0" role="application" aria-label="第一关。向山顶红旗前进。摇杆或方向键移动，空格跳跃，J 攻击，E 骑乘，Esc 暂停。"></canvas>
+  <canvas id="play" tabindex="0" role="application" aria-label="第一关。向山顶红旗前进。摇杆或方向键移动，空格跳跃，J 攻击，E 骑乘，Esc 暂停。左前方紫蛋可孵出星穗龙。骑上后空格起飞或切换高低，E 降落，落地后 E 下龙。"></canvas>
   <div id="safe"></div>
   <div role="status" aria-live="polite" id="state"></div>
   <div id="notice">正在生成小岛…<noscript>请启用 JavaScript 试玩。</noscript></div>
@@ -184,6 +184,42 @@ function art(c) {
       -7.41, 4.31, -7.41, -0.85], white, white, 1.84)
     path([-10.22, 12.6, 0, 4.51, 10.22, 12.6], null, white, 4.41)
   }
+  function feather() {
+    // Three swept primaries under the same gold star as the flight egg.
+    c.beginPath()
+    c.moveTo(-12, 12)
+    c.quadraticCurveTo(-17, -1, -3, -5)
+    c.lineTo(16, -14)
+    c.quadraticCurveTo(15, -5, 2, -1)
+    c.lineTo(14, -4)
+    c.quadraticCurveTo(11, 3, 0, 5)
+    c.lineTo(9, 5)
+    c.quadraticCurveTo(2, 14, -12, 12)
+    paint(white, white, 1.2)
+    star(-11, -9, 6.6, '#ffdf55', white, 1.3)
+  }
+  function descend() {
+    path([-12, -12, 0, -4, 12, -12], null, white, 4.4)
+    path([-12, -3, 0, 5, 12, -3], null, white, 4.4)
+  }
+  function land() {
+    descend()
+    path([-14, 12, 14, 12], null, white, 3.8)
+  }
+  function wind() {
+    c.beginPath()
+    c.moveTo(-16, -5)
+    c.lineTo(3, -5)
+    c.bezierCurveTo(14, -5, 9, -19, 2, -12)
+    c.moveTo(-11, 1)
+    c.lineTo(12, 1)
+    c.quadraticCurveTo(17, 1, 17, -4)
+    c.moveTo(-15, 7)
+    c.lineTo(3, 7)
+    c.bezierCurveTo(12, 7, 8, 18, 2, 13)
+    paint(null, white, 3.6)
+    star(-10, -13, 4, '#ffe789', white, 0.9)
+  }
   function fist() {
     local(0, 0, 1, () => {
       round(-11.58, -6.17, 22.61, 17.09, 4.88, white)
@@ -245,7 +281,7 @@ function art(c) {
     circle(6.95, -1.57, 1.27, navy)
   }
   return { local, grad, circle, ellipse, round, path, text, star,
-    fruit, avatar, bolt, flag, sound, pause, jump, fist, dino, splash, gamepad }
+    fruit, avatar, bolt, flag, sound, pause, jump, fist, dino, splash, feather, descend, land, wind, gamepad }
 }
 module.exports = { art, white, navy }
 
@@ -266,6 +302,11 @@ const effects = {
   ride: [[0, 0.171, 322, 581, 0.109], [0.08, 0.172, 577, 867, 0.113], [0.18, 0.223, 881, 886, 0.082]],
   off: [[0, 0.18, 805, 432, 0.069]],
   splash: [[0, 0.19, 338, 1196, 0.078, 0.16], [0.059, 0.109, 324, 692, 0.065]],
+  gust: [[0, 0.27, 724, 145, 0.081, 0.62], [0.049, 0.165, 1130, 860, 0.048]],
+  ascend: [[0, 0.43, 236, 827, 0.079, 0.32], [0.12, 0.29, 635, 1280, 0.073],
+    [0.27, 0.36, 1320, 1310, 0.056]],
+  descend: [[0, 0.37, 892, 345, 0.063, 0.23], [0.061, 0.35, 1318, 660, 0.039]],
+  land: [[0, 0.18, 192, 70, 0.086, 0.37], [0.056, 0.166, 531, 495, 0.047]],
   block: [[0, 0.241, 131, 64, 0.173, 0.34], [0.04, 0.398, 990, 995, 0.122], [0.086, 0.363, 1318, 1320, 0.072]],
   hit: [[0, 0.109, 182, 65, 0.148, 0.38]],
   damage: [[0, 0.238, 200, 54, 0.207, 0.27], [0.05, 0.218, 123, 88, 0.113]],
@@ -329,22 +370,34 @@ module.exports = { createAudio }
 './camera': function(module, require) {
 'use strict'
 
-const { ground, bounds, mix, clamp } = require('./island')
-const { pose, dot } = require('./mesh')
+const { ground, bounds, mix, clamp, smooth } = require('./island')
+const { dot } = require('./mesh')
 const { sin, cos, exp, tan, PI, max } = Math
 
 function newCamera() {
-  return { x: 0, z: 0, y: ground(0, 0), yaw: 0, tilt: 0, rise: 0, pull: 0, snap: false }
+  return { x: 0, z: 0, y: ground(0, 0), yaw: 0, tilt: 0, rise: 0, pull: 0, flight: 0, wings: 0, snap: false }
 }
 function follow(cam, w, dt, aspect) {
   const p = w.player
-  cam.x = mix(cam.x, p.x, 1 - exp(-dt * 12))
-  cam.z = mix(cam.z, p.z, 1 - exp(-dt * 13))
-  // Only a fraction of the vertical jump reaches the camera.
+  // When the hatchling opens its wings on a phone, frame both characters.
+  // Return smoothly to the rider once they mount or walk away.
+  const flyer = !p.riding && w.flyer
+  const proximity = flyer ? smooth(3.62, 2.42, Math.hypot(p.x - flyer.x, p.z - flyer.z)) : 0
+  const pair = proximity * smooth(0.91, 0.58, aspect)
+  const greeting = pair ? pair * smooth(0.04, 0.64, flyer.hatch) : 0
+  const weight = 0.44 * pair + 0.37 * greeting
+  cam.x = mix(cam.x, weight ? mix(p.x, flyer.x, weight) : p.x, 1 - exp(-dt * 12))
+  cam.z = mix(cam.z, weight ? mix(p.z, flyer.z, weight) : p.z, 1 - exp(-dt * 13))
+  // Track sustained flight more closely than a jump. Follow the rider's
+  // smooth descent instead of the sudden change in ground at a ledge.
   const floor = ground(p.x, p.z)
-  const target = floor + (p.y - floor) * 0.37
+  const flying = p.flightTarget !== null
+  const target = flying ? p.y - clamp((p.y - floor) * 0.63, 0, 0.65) : floor + (p.y - floor) * 0.37
   cam.y = mix(cam.y, target, 1 - exp(-dt * 7.6))
-  cam.pull = mix(cam.pull, p.riding ? 1 : 0, 1 - exp(-dt * 5.5))
+  cam.pull = mix(cam.pull, p.riding ? 1 : greeting * 0.63, 1 - exp(-dt * 5.5))
+  cam.flight = mix(cam.flight, flying ? 1 : 0, 1 - exp(-dt * 5.5))
+  const wings = p.mountKind === 'flyer' ? 1 : 0.35 * pair + 1.15 * greeting
+  cam.wings = mix(cam.wings, wings, 1 - exp(-dt * 5.5))
   if (cam.snap) {
     cam.yaw = Math.atan2(sin(cam.yaw), cos(cam.yaw)) * exp(-dt * 10)
     cam.tilt *= exp(-dt * 10)
@@ -355,9 +408,11 @@ function follow(cam, w, dt, aspect) {
   }
   const a = cam.yaw, s = sin(a), c = cos(a)
   const narrow = clamp(1.56 - aspect, 0, 0.9)
-  const distance = 5.32 + cam.pull * 1.14 + narrow * 1.37
-  const pitch = 0.271 + cam.tilt
-  const height = 3.09 + cam.pull * 0.89 + narrow * 0.68 + cam.tilt * distance
+  const room = cam.wings * clamp(0.83 / aspect - 1, 0, 1.35)
+  const distance = 5.32 + cam.pull * 1.14 + narrow * 1.37 + room * 4.38 + cam.flight * 0.46
+  const pitch = 0.271 + cam.tilt + cam.flight * 0.11
+  const height = 3.09 + cam.pull * 0.89 + narrow * 0.68 + cam.tilt * distance +
+    room * 1.66 + cam.flight * 0.52
   const eyeX = cam.x - s * distance, eyeZ = cam.z - c * distance
   let lift = 0
   for (let k = 0.25; k < 1.02; k += 0.12) {
@@ -381,7 +436,7 @@ function follow(cam, w, dt, aspect) {
   const d = -dot(eye, dir)
   view.push(-fx * dot(eye, right), -fy * dot(eye, up), za * d + zb, d)
   return { eye, right, up, dir, fx, fy, view, yaw: a, pitch: look,
-    focus: [cam.x + s * 3, cam.y, cam.z + c * 3], player: p }
+    focus: [cam.x + s * 3, cam.y, cam.z + c * 3], player: p, wings: cam.wings }
 }
 function project(camera, x, y, z) {
   const m = camera.view
@@ -399,8 +454,8 @@ module.exports = { newCamera, follow, project }
 const { sin, cos, PI, abs, max, min } = Math
 const { TAU, clamp, ground, smooth, mix } = require('./island')
 const { angle } = require('./world')
-const { pose, combine, mesh } = require('./mesh')
-const models = require('./models')
+const { pose, combine, mesh, point } = require('./mesh')
+const models = { ...require('./models'), ...require('./starwing') }
 const { project } = require('./camera')
 
 function createCast(renderer) {
@@ -422,20 +477,22 @@ function createCast(renderer) {
   function part(root, name, local, flash = 0, shadow = true) {
     submit(shapes[name], combine(root, local), shadow, flash)
   }
-  function hero(w, t) {
+  function hero(w, t, saddle) {
     const p = w.player
     const ready = w.phase === 'ready', riding = p.riding
     const run = p.run, air = !p.grounded
-    const gait = sin(p.stride) * run
+    const gait = saddle && air ? 0 : sin(p.stride) * run
     const land = sin(p.land / 0.17 * PI)
     const bounce = (abs(sin(p.stride)) * (riding ? 0.087 : 0.083) - 0.015) * run
     const breathe = cos(t * 3.1) * 0.017
     const rise = air ? 0 : bounce - land * 0.086
     const hop = p.mount / 0.32
-    const lift = riding ? 0.76 * (1 - hop) + 0.61 * sin(hop * PI) : 0
+    const off = w.flyer ? smooth(0, 0.32, w.flyer.park) : 0
+    const lift = riding ? 0.76 * (1 - hop) + 0.61 * sin(hop * PI) : 0.8 * off
     const spin = riding ? 0 : sin(p.attack / 0.32 * PI)
     const yaw = p.yaw + (riding ? 0 : TAU * (1 - p.attack / 0.32))
-    const root = pose(p.x, p.y + lift, p.z, yaw, 0, 0, riding ? 0.9 : 1)
+    const root = saddle ? combine(saddle, pose(0, lift + 0.04, -0.063, 0, 0, 0, 0.9)) :
+      pose(p.x, p.y + lift, p.z, yaw, 0, 0, riding ? 0.9 : 1)
     const poseY = rise + breathe
     const tint = p.invulnerable > 0 ? 0.46 * max(0, sin(t * 21)) : 0
     const limb = (name, m) => part(root, name, m, tint)
@@ -443,8 +500,10 @@ function createCast(renderer) {
     limb('heroBody', pose(0, 0.612 + poseY, 0, 0, pitch, -0.096 * gait))
     for (const s of [-1, 1]) {
       const thigh = air ? -s * 0.56 : -s * gait * 0.79
-      limb('heroLeg', pose((riding ? 0.344 : 0.149) * s, 0.432 + rise, 0, riding ? s * 0.34 : 0,
-        riding ? -0.87 : thigh, riding ? 0.78 * s : 0.043 * s))
+      const leg = saddle ? pose(0.342 * s, 0.432 + rise, 0.203, 0.19 * s, -1.05, 0.76 * s) :
+        pose((riding ? 0.344 : 0.149) * s, 0.432 + rise, 0, riding ? s * 0.34 : 0,
+          riding ? -0.87 : thigh, riding ? 0.78 * s : 0.043 * s)
+      limb('heroLeg', leg)
       const swing = riding ? -1.06 : s * gait * 0.79 - 0.083 + 0.07 * sin(t * 3)
       const stretch = air ? 1.17 : 0.225 + spin * 1.27 + 0.19 * run
       limb('heroArm', pose(0.316 * s, 0.751 + poseY - s * gait * 0.03, 0.026, 0, swing, s * stretch))
@@ -462,18 +521,23 @@ function createCast(renderer) {
     submit(shapes[name], m, false, 0, true)
   }
 
+  function mountPosition(d, p, moving) {
+    const time = moving ? p.mount : d.park
+    const from = time > 0 ? d.from : null
+    if (!from) return d
+    const k = smooth(0, 0.32, time)
+    return {
+      x: mix(d.x, from.x, k), y: mix(d.y, from.y, k), z: mix(d.z, from.z, k),
+      yaw: d.yaw + angle(from.yaw - d.yaw) * k
+    }
+  }
   function dinosaur(w, t) {
     const d = w.dino, p = w.player
-    const moving = p.riding
+    const moving = p.mountKind === 'dino'
     const run = moving ? p.run : 0
     const air = moving && !p.grounded
     const swell = d.hatch > 0 && !moving ? 0.2 + 0.8 * (1 - (d.hatch / 0.46) ** 3) + sin(d.hatch * 14) * 0.09 : 1
-    const from = moving && p.mount > 0 ? d.from : null
-    const k = smooth(0, 0.32, p.mount)
-    const pos = from ? {
-      x: mix(d.x, from.x, k), y: mix(d.y, from.y, k), z: mix(d.z, from.z, k),
-      yaw: d.yaw + angle(from.yaw - d.yaw) * k
-    } : d
+    const pos = mountPosition(d, p, moving)
     const root = pose(pos.x, pos.y, pos.z, pos.yaw, 0, 0, swell)
     const bounce = air ? 0 : abs(sin(p.stride)) * run * 0.092
     const y = 0.743 + bounce + 0.026 * cos(t * 3.37)
@@ -487,6 +551,69 @@ function createCast(renderer) {
       part(root, 'dinoLeg', pose(s * 0.366, 0.561 + bounce * 0.33, z * 0.439 - 0.056, 0, swing, s * 0.08))
     }
     soft('shadow', pos, 0.96)
+  }
+
+  function starwing(w, t, camera) {
+    const d = w.flyer, p = w.player, ridden = p.mountKind === 'flyer'
+    const age = 1.5 - d.hatch
+    const exit = smooth(0.06, 0.67, age)
+    const pos = { ...mountPosition(d, p, ridden) }
+    if (exit < 1) {
+      // A quick mount can begin while the hatchling is still in mid-hop.
+      const weight = ridden ? smooth(0, 0.32, p.mount) : 1
+      const from = ridden ? d.from : d
+      const k = (1 - exit) * weight
+      pos.x += (w.starEgg.x - from.x) * k
+      pos.y += (w.starEgg.y - from.y) * k + 0.78 * sin(PI * exit) * weight
+    }
+    const height = max(0, pos.y - ground(pos.x, pos.z))
+    const air = ridden ? smooth(0, 0.89, height) : 0
+    const greet = smooth(0.09, 0.55, age) * smooth(1.5, 0.92, age)
+    const spread = max(air, greet)
+    const size = ridden ? 1 : 0.23 + 0.77 * smooth(0, 0.32, age) + sin(age * 9) * 0.1 * greet
+    const run = ridden ? p.run : 0, stride = run * sin(p.stride)
+    const flightTime = t - d.liftOff, beat = 10.5 * flightTime - 0.47
+    // A full power stroke on takeoff, with glides between beats at speed.
+    const effort = 1 - 0.81 * run * smooth(0.08, 0.91, cos(flightTime * 2.27 + 1))
+    const bob = 0.028 * cos(t * 3.1) + 0.076 * air * effort * cos(beat + 0.28)
+    const step = abs(stride) * (1 - air) * 0.096
+    const lean = air * (0.094 * run - 0.028 * p.vy + 0.034 * sin(beat))
+    const bank = ridden ? p.bank * air : 0
+    // Rider and wings rotate about the same saddle, so a bank doesn't move
+    // the hero sideways through the mount.
+    const root = combine(pose(pos.x, pos.y + 0.81 + bob, pos.z, pos.yaw, lean, bank, size), pose(0, -0.81))
+    const push = ridden ? sin(p.attack * PI / 0.25) : 0
+    part(root, 'skyBody', pose(0, 0.751 + step, 0))
+    part(root, (t + 1.22) % 4.36 < 0.135 ? 'skyBlink' : 'skyHead',
+      pose(0, 1.36 + step + 0.034 * sin(t * 3.26) - push * 0.092, 0.922 + push * 0.082,
+        (ridden ? 0.062 : 0.17) * sin(t * 1.73), -0.133 + 0.052 * cos(t * 2.64) + push * 0.23,
+        0.072 * sin(2.1 * t) - bank * 0.5))
+    part(root, 'skyTail', pose(0, 0.694 + step, -0.54, 0.36 * sin(t * 2.93) + bank * 0.8,
+      0.129 * sin(t * 3.57) - 0.26 * air, 0.15 * cos(t * 2.76)))
+    for (const s of [-1, 1]) {
+      part(root, 'skyFoot', pose(0.273 * s, 0.591, -0.029, 0, mix(stride * s * 0.84, 1.09, air), 0.072 * s))
+      // Fold backwards at the shoulder, then sweep the wrist. The outer
+      // feathers trail the arm by part of a beat on each power stroke.
+      const flap = mix(0.24 + 0.095 * sin(t * 4.46), 0.183 + 0.52 * effort * sin(beat), air)
+      const mount = pose(s * 0.422, 0.965 + step, -0.012)
+      mount[0] = s
+      const shoulder = pose(0, 0, 0, mix(1.2, 0, spread), mix(-1.24, -0.068, spread),
+        flap * spread, mix(0.67, 1, spread))
+      const arm = combine(combine(root, mount), combine(shoulder, pose(0, 0, 0, -0.34 * (1 - spread))))
+      submit(shapes.skyArm, arm)
+      const bend = air * (0.28 * effort * sin(beat - 1.42) - 0.095)
+      const fan = combine(arm, pose(0.832, 0, 0.065, mix(0.687, 0.019 + run * 0.1, spread), 0, bend))
+      submit(shapes.skyFan, fan)
+      const glint = 0.123 * run * air * max(0, cos(beat * 0.65 + s * 1.3)) ** 4
+      if (glint > 0.02) {
+        const tip = point(fan, [1.597, 0.146, -0.45])
+        submit(shapes.twinkle, pose(...tip, camera.yaw, -camera.pitch, 0.24, glint), false)
+      }
+    }
+    soft('shadow', pos, 0.99 - air * 0.32)
+    if (!ridden) return null
+    // During pickup the rider jumps in place while the mount moves underneath.
+    return p.mount > 0 ? pose(p.x, p.y + bob, p.z, p.yaw) : root
   }
 
   function enemy(e, t, near) {
@@ -520,7 +647,7 @@ function createCast(renderer) {
       submit(shapes.twinkle, p, false)
     }
   }
-  const particles = [0xfff4e2, 0xffc933, 0x22e4de, 0xfb6f5a, 0xf4fff6].map(color =>
+  const particles = [0xfff4e2, 0xffc933, 0x22e4de, 0xfb6f5a, 0xb092ff, 0xff8bbe].map(color =>
     renderer.upload(mesh(b => b.mat(2, () => b.ell(0, 0, 0, 1, 1.42, 0.74, color, 5, 3, true)))))
   return (camera, w) => {
     const t = w.t, p = w.player
@@ -528,11 +655,12 @@ function createCast(renderer) {
       const a = project(camera, o.x, o.y + 0.63, o.z)
       return a.depth > 0.84 && a.depth < far && a.x > -0.28 && a.x < 1.28
     }
-    if (visible(w.egg)) {
-      submit(shapes.nest, pose(w.egg.x, w.egg.y, w.egg.z), true)
-      if (!w.egg.broken) {
-        const e = w.egg
-        submit(shapes.shell, pose(e.x, e.y + 1.017 + sin(t * 2) * 0.038, e.z, sin(t) * 0.13, 0, 0.037 * sin(t * 3.74)))
+    for (const e of [w.egg, w.starEgg]) {
+      if (!visible(e)) continue
+      submit(shapes.nest, pose(e.x, e.y, e.z), true)
+      if (!e.broken) {
+        const shell = e === w.egg ? shapes.shell : shapes.starShell
+        submit(shell, pose(e.x, e.y + 1.017 + sin(t * 2) * 0.038, e.z, sin(t) * 0.13, 0, 0.037 * sin(t * 3.74)))
         soft('glow', e, 1.43)
         stars(camera, e, 1.21, 0.967, t, 9)
       }
@@ -552,7 +680,8 @@ function createCast(renderer) {
       if ((e.hp > 0 || e.death > 0) && visible(e)) enemy(e, t, abs(e.z - p.z) < 9)
     }
     if (w.dino && visible(w.dino)) dinosaur(w, t)
-    hero(w, t)
+    const saddle = w.flyer && visible(w.flyer) ? starwing(w, t, camera) : null
+    hero(w, t, saddle)
     if (!p.riding) {
       soft('shadow', p, 0.679)
       if (p.attack > 0) {
@@ -561,11 +690,13 @@ function createCast(renderer) {
       }
     }
     for (const q of w.projectiles) {
-      submit(shapes.surge, pose(q.x, q.y, q.z, Math.atan2(q.vx, q.vz), -Math.atan(q.vy / 16.8), t * 8), false)
+      submit(q.wind ? shapes.gust : shapes.surge, pose(q.x, q.y, q.z,
+        Math.atan2(q.vx, q.vz), -Math.atan(q.vy / 16.8), q.wind ? 0.36 * sin(t * 16) : t * 8), false)
     }
     for (const q of w.particles) {
       const k = q.size * min(1, q.life * 5)
-      const i = q.color === 0x1ee7d2 || q.color === 0x99fff1 || q.color === 0x32edc5 ? 2 :
+      const i = q.color === 0xb092ff ? 4 : q.color === 0xff8bbe ? 5 :
+        q.color === 0x1ee7d2 || q.color === 0x99fff1 || q.color === 0x32edc5 ? 2 :
         (q.color & 255) < 85 ? 1 : ((q.color >>> 8) & 255) < 165 ? 3 : 0
       submit(particles[i], pose(q.x, q.y, q.z, q.a, t * 9.43, q.a + t * 7, k), false)
     }
@@ -762,7 +893,7 @@ module.exports = { layout, contains, controls, bindings }
 'use strict'
 
 const { art, white, navy } = require('./art')
-const { canRide, hint, angle, goalPoint } = require('./world')
+const { rideTarget, flightAction, hint, angle, goalPoint } = require('./world')
 const { clamp } = require('./island')
 const { min, max, round, abs, PI, ceil, atan2, hypot } = Math
 
@@ -770,7 +901,8 @@ const palettes = {
   attack: ['#ffc448', '#ff9030', '#fa5327', '#b93f1e', '#a73313'],
   jump: ['#64e3ff', '#24b9ff', '#2287ef', '#195acc', '#0b579c'],
   ride: ['#64f6ae', '#24d598', '#10b69c', '#077b7d', '#066956'],
-  water: ['#8df9fe', '#26d8ee', '#1488de', '#196dd5', '#08609b']
+  water: ['#8df9fe', '#26d8ee', '#1488de', '#196dd5', '#08609b'],
+  wind: ['#e1b7ff', '#aa77ff', '#8341e6', '#542ba9', '#492282']
 }
 
 function createHud(canvas) {
@@ -815,7 +947,8 @@ function createHud(canvas) {
         path([16.34, 18.07, 19.46, 21.11, 25.09, 14.81], null, white, 2.61)
       }
     })
-    const fx = ui.fruitBelow ? x - 11 : x + 206, fy = ui.fruitBelow ? y + 53 : y - 1
+    const fx = ui.fruitBelow ? x - 11 : min(x + 206, ui.target.x - 128)
+    const fy = ui.fruitBelow ? y + 53 : y - 1
     local(fx, fy, 1, () => {
       box(-11, -11.7, 65.6, 31.21, 15.6, 'rgba(6,38,49,.23)')
       box(-11, -15.74, 65.6, 31.41, 15.7, 'rgba(16,48,71,.84)', '#fff9de', 1.73)
@@ -941,9 +1074,15 @@ function createHud(canvas) {
       local(0, -121, 1.26, a.avatar)
       text(paused ? '已暂停' : won ? '通关成功！' : '体力耗尽', 0, -61.2, 27.76, navy, 'center', '#fff', 4.26, 900)
       if (paused) {
-        text('打碎斑点蛋，骑上花冠龙，奔向红旗', 0, -25, 14.43, '#145568')
-        text(game.keyboard ? 'WASD 移动   空格 跳跃   J 攻击   E 骑乘' : '左手摇杆移动，右手跳跃、攻击和骑乘', 0, 4.7, 13.65, '#405f6c')
-        text('拖动画面转向，点旗帜回正视角', 0, 29.53, 13.65, '#405f6c')
+        const flyer = w.player.mountKind === 'flyer'
+        text(flyer ? '星穗龙可挡一次伤害，低飞能捡水果' : '斑点蛋孵出花冠龙，紫蛋孵出星穗龙', 0, -25, 14.43, '#145568')
+        const guide = flyer
+          ? game.keyboard ? 'WASD 移动　空格起飞或切换高度　J 风刃' : '摇杆移动，蓝键起飞，再点切换高低'
+          : game.keyboard ? 'WASD 移动   空格 跳跃   J 攻击   E 骑乘' : '左手摇杆移动，右手跳跃、攻击和骑乘'
+        const tip = flyer ? (game.keyboard ? '按 E 降落，落地后再按 E 下龙' : '点绿键降落，落地后再点下龙') :
+          '拖动画面转向，点旗帜回正视角'
+        text(guide, 0, 4.7, 13.65, '#405f6c')
+        text(tip, 0, 29.53, 13.65, '#405f6c')
       } else {
         text(won ? '你抵达了山顶红旗！' : '沿途捡水果，可以恢复体力', 0, -25, 15, '#32616e')
         for (const [i, title, value] of [[-1, '水果', w.stats.fruits], [0, '击败', w.stats.enemies], [1, '用时', round(w.elapsed) + '秒']]) {
@@ -962,10 +1101,12 @@ function createHud(canvas) {
     const ui = game.layout, w = game.world, p = w.player
     const pad = game.input.display(), distance = ceil(hypot(goalPoint.x - p.x, goalPoint.z - p.z))
     const bearing = angle(atan2(goalPoint.x - p.x, goalPoint.z - p.z) - game.cam.yaw)
-    const ready = w.phase === 'ready', mounted = p.riding, nearby = !!canRide(w)
+    const ready = w.phase === 'ready', mounted = p.riding, nearby = rideTarget(w)
+    const flyer = p.mountKind === 'flyer', air = p.flightTarget !== null
+    const blue = flyer ? flightAction(p) : '跳跃'
     const stamina = ceil(p.stamina), sound = game.audio.enabled, pulse = ceil(w.gainTime * 12)
-    const str = hint(w, game.cam.yaw), flash = round(w.flash * 20) / 20
-    const key = [w.phase, game.paused, stamina, w.stats.fruits, mounted, nearby,
+    const str = hint(w, game.cam.yaw, game.keyboard), flash = round(w.flash * 20) / 20
+    const key = [w.phase, game.paused, stamina, w.stats.fruits, p.mountKind, p.flightTarget, nearby,
       pad.x, pad.y, pad.ox, pad.oy, pad.attack, pad.jump, pad.ride, str, sound,
       distance, abs(bearing) > 0.27 ? Math.sign(bearing) : 0, flash, pulse].join('/')
     if (key === previous) return layer
@@ -987,9 +1128,11 @@ function createHud(canvas) {
       small(ui.sound, () => a.sound(sound))
       small(ui.pause, a.pause)
       stick(ui.stick, pad)
-      button(ui.attack, mounted ? 'water' : 'attack', mounted ? '喷水' : '攻击', mounted ? a.splash : a.fist, pad.attack)
-      button(ui.jump, 'jump', '跳跃', a.jump, pad.jump)
-      button(ui.ride, 'ride', mounted ? '下龙' : '骑乘', a.dino, pad.ride, nearby)
+      if (flyer) button(ui.attack, 'wind', '风刃', a.wind, pad.attack)
+      else button(ui.attack, mounted ? 'water' : 'attack', mounted ? '喷水' : '攻击', mounted ? a.splash : a.fist, pad.attack)
+      button(ui.jump, 'jump', blue, blue === '低飞' ? a.descend : a.jump, pad.jump)
+      const icon = air ? a.land : flyer || nearby === 'flyer' ? a.feather : a.dino
+      button(ui.ride, 'ride', air ? '降落' : mounted ? '下龙' : '骑乘', icon, pad.ride, nearby)
       message(ui, str, ready, w.flash > 0 || p.stamina < 23)
     }
     ctx.restore()
@@ -1096,6 +1239,9 @@ function ground(x, z) {
 }
 
 const egg = { x: 0.99, z: 6.7 }
+// The star shell sits off the left shoulder of the trail. A single spin
+// from either nest cannot open the other one.
+const starEgg = { x: -2.85, z: 9.65 }
 const goal = { x: 2.8, z: 78.5 }
 const fruitSpots = [
   [-1.52, 1.64], [-1.21, 3.43], [-0.38, 5.37], [0.85, 8.85], [1.1, 10.9],
@@ -1160,7 +1306,7 @@ const obstacles = palms.map(p => [p[0], p[1], 0.28 * p[2]])
 
 module.exports = {
   TAU, clamp, mix, smooth, randomSource, trail, bounds, playableBounds, width, base, ground, onLedge, fences,
-  steps, ledges, egg, goal, fruitSpots, nests, palms, signs, obstacles
+  steps, ledges, egg, starEgg, goal, fruitSpots, nests, palms, signs, obstacles
 }
 
 },
@@ -2563,11 +2709,15 @@ function createScene(renderer) {
       if (abs(x * c - z * s) > d / cam.fx + 1.7 * o.radius) continue
       submit(o.low && d > 26 ? o.low : o.geo, identity, o.casts && d < 15 + o.radius)
     }
+    const riderDepth = (w.player.x - eye[0]) * s + (w.player.z - eye[2]) * c
     for (const o of trees) {
       const x = o.x - eye[0], z = o.z - eye[2]
       const d = x * s + z * c, horiz = x * c - z * s
       if (d < 0.64 || d > 47 || abs(horiz) > d / cam.fx + 5) continue
       if (d < 5.78 && (abs(horiz) < 1.56 || hypot(o.dx + x, o.dz + z) < 4.67 * o.h)) continue
+      // The portrait flight camera looks past more palms. Omit foreground
+      // crowns that would sit between the lens and the rider.
+      if (cam.wings > 0.12 && d < riderDepth + 0.8 && abs(horiz + o.dx * c - o.dz * s) < 2.7 * o.h) continue
       submit(d < 21 ? o.tree : o.low, identity, d < 18.3)
     }
     for (let i = 0; i < 9; i++) {
@@ -2800,6 +2950,248 @@ void main() {
 module.exports = { screen, overlay, ocean, depthVertex, depthFragment, vertex, fragment }
 
 },
+'./starwing': function(module, require) {
+'use strict'
+
+// 星穗龙. All parts share the island's mesh builder and lighting. Local +z is
+// the nose. Wing pieces are authored for the right side and mirrored at draw.
+const { TAU, smooth } = require('./island')
+const { pose, blend, unit } = require('./mesh')
+const { cos, sin, PI, hypot } = Math
+const plum = 0x54329e, iris = 0x8552ed, lilac = 0xb788ff, dawn = 0xff94c4
+const snow = 0xfff6df, gold = 0xffbd31, honey = 0xf48a35, ink = 0x2a173e
+
+// A bevelled, two-sided five-point star. The facets read from behind as well
+// as the front, especially on the end of the moving tail.
+function star(b, size, thick) {
+  const at = (i, k, z) => {
+    const a = i * PI / 5, r = k * size * (i % 2 ? 0.53 : 1)
+    return [r * sin(a), r * cos(a), z * thick]
+  }
+  for (let i = 0; i < 10; i++) {
+    b.quad(at(i, 1, -0.38), at(i + 1, 1, -0.38), at(i + 1, 1, 0.38), at(i, 1, 0.38), honey)
+    for (const s of [-1, 1]) {
+      const a = at(i, 0.84, s * 0.77), c = at(i + 1, 0.84, s * 0.77)
+      b.quad(a, c, at(i + 1, 1, s * 0.38), at(i, 1, s * 0.38), gold, [0, 0, s])
+      b.tri(a, c, [0, 0, s * thick], i % 2 ? 0xffdf46 : 0xffed73, [0, 0, s])
+    }
+  }
+}
+
+function starShell(b) {
+  // A violet shell with gold constellations and two little white winglets.
+  // Both the shell and its markings follow the same tapered surface.
+  const at = (a, v, extra = 0) => {
+    const r = 0.641 * cos(v) * (1 - 0.19 * sin(v)) + extra
+    return [r * sin(a), (0.86 + extra) * sin(v), r * cos(a)]
+  }
+  function vertex(a, v, color, lift) {
+    const n = [sin(a) * cos(v), 0.75 * sin(v) + 0.136 * cos(v), cos(a) * cos(v)]
+    b.v(at(a, v, lift), n, color || blend(plum, lilac, smooth(-0.75, 0.94, sin(v))))
+  }
+  for (let i = 0; i < 24; i++) {
+    const a = i * TAU / 24, c = (i + 1) * TAU / 24
+    for (let j = -8; j < 8; j++) {
+      const v = j * PI / 16, u = (j + 1) * PI / 16
+      vertex(a, v); vertex(c, v); vertex(a, u)
+      vertex(c, v); vertex(a, u); vertex(c, u)
+    }
+  }
+  function patch(a, v, size, col, points) {
+    const rim = i => {
+      const r = size * (points && i % 2 ? 0.51 : 1)
+      vertex(a + sin(i * TAU / 10) * r / (0.626 * cos(v)), v + cos(i * TAU / 10) * r / 0.86, col, 0.017)
+    }
+    for (let i = 0; i < 10; i++) {
+      vertex(a, v, col, 0.023); rim(i); rim(i + 1)
+    }
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = i * PI / 3
+    patch(a, i % 3 ? 0.01 : 0.18, i % 3 ? 0.133 : 0.282, 0xffde54, true)
+    patch(a + 0.53, 0.59, 0.106, snow, true)
+    patch(a + 0.27, 0.87, 0.045, snow)
+    patch(a + 0.55, -0.23, 0.06, dawn)
+    patch(a + 0.24, -0.56, 0.087, snow, true)
+    patch(a + 0.79, 0.32, 0.034, 0xffdf77)
+  }
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      b.at(pose(s * (0.765 - 0.035 * i), 0.073 - 0.151 * i, 0, 0, 0, s * (0.82 - 0.31 * i)), () => {
+        b.ell(0, 0, 0, 0.38 - i * 0.068, 0.094, 0.136, i === 1 ? 0xffded2 : snow)
+      })
+    }
+  }
+}
+
+function skyBody(b) {
+  b.ell(0, 0, -0.016, 0.514, 0.498, 0.759, v => blend(plum, iris, (v[1] + 1) / 2), 18, 12)
+  b.ell(0, -0.126, 0.101, 0.468, 0.402, 0.665, snow, 18, 10)
+  b.ell(0, 0.187, 0.565, 0.395, 0.494, 0.366, iris, 16, 9)
+  b.ell(0, 0.103, 0.665, 0.368, 0.46, 0.302, snow)
+  // Stitched saddle and star clasp.
+  b.ell(0, 0.367, -0.074, 0.486, 0.165, 0.432, gold)
+  b.ell(0, 0.409, -0.064, 0.448, 0.161, 0.39, 0xad4358)
+  b.ell(0, 0.295, 0.633, 0.444, 0.114, 0.374, 0xd64179, 16, 6)
+  b.at(pose(0, 0.237, 1.012, 0, -0.12), () => star(b, 0.149, 0.055))
+  for (const s of [-1, 1]) {
+    b.beam([s * 0.456, 0.369, -0.028], [s * 0.511, -0.147, -0.01], 0.045, 0.04, 0x7c3956)
+    b.ball(s * 0.515, -0.073, -0.01, 0.071, gold)
+    b.at(pose(s * 0.271, 0.127, 0.852, 0.5 * s, -0.24, 0.72 * s), () => {
+      b.ell(0, 0, 0, 0.124, 0.237, 0.079, snow)
+    })
+  }
+}
+
+function skyHead(b, closed = false) {
+  b.ell(0, 0.008, -0.015, 0.575, 0.506, 0.498,
+    v => blend(0x6e3bd5, 0xc398ff, smooth(-0.66, 1, v[1])), 24, 15)
+  b.ell(0, -0.214, 0.153, 0.508, 0.246, 0.43, snow, 18, 10)
+  for (const s of [-1, 1]) {
+    // Swept ear tufts, apricot lining and two small curling gold horns.
+    b.at(pose(s * 0.452, 0.248, -0.137, s * 0.48, -0.65, s * -0.75), () => {
+      b.ell(0, 0.126, 0, 0.19, 0.418, 0.12, v => blend(iris, plum, smooth(0.07, 0.8, v[1])), 12, 9)
+      b.ell(0, 0.153, 0.063, 0.144, 0.312, 0.082, snow, 12, 7)
+      b.ell(0, 0.146, 0.114, 0.095, 0.236, 0.056, dawn, 10, 7)
+    })
+    b.at(pose(s * 0.239, 0.388, -0.104, 0, -0.18, -0.34 * s), () => {
+      b.beam([0, 0, 0], [0, 0.18, -0.058], 0.121, 0.085, honey, 10)
+      b.beam([0, 0.174, -0.054], [0, 0.294, -0.222], 0.092, 0.032, gold, 10)
+      b.ball(0, 0.291, -0.222, 0.033, 0xffdf62, 7, 5)
+    })
+    b.at(pose(0.314 * s, 0.055, 0.373, s * 0.57, -0.14, -s * 0.18), () => {
+      b.ell(0, 0.006, 0, 0.201, 0.214, 0.092, snow, 14, 9)
+      if (closed) {
+        const lid = t => [t * 0.099, 0.007 - t * t * 0.034, 0.092 - t * t * 0.016]
+        for (let i = -2; i < 2; i++) b.beam(lid(i / 2), lid((i + 1) / 2), 0.017, 0.017, ink, 6)
+      } else {
+        b.ell(-0.009 * s, 0, 0.064, 0.112, 0.15, 0.078,
+          v => blend(0x503a9c, ink, smooth(-0.98, -0.17, v[1])), 14, 10)
+        b.mat(2, () => {
+          b.ball(-0.035, 0.054, 0.133, 0.038, 0xffffff, 8, 6)
+          b.ball(0.034, -0.029, 0.138, 0.015, 0xffdeff, 6, 4)
+        })
+      }
+      b.ell(0.089 * s, -0.141, 0.052, 0.081, 0.046, 0.03, 0xff84a1, 10, 6)
+    })
+    for (let i = 0; i < 2; i++) {
+      b.at(pose(s * (0.508 - i * 0.03), -0.108 - i * 0.106, 0.062, s * 0.87, 0, -s * 0.35), () => {
+        b.ell(0, 0, 0, 0.246 - 0.023 * i, 0.085, 0.105, i ? lilac : 0xffcee0)
+      })
+    }
+  }
+  // Short snout with a smile and a pair of milk teeth.
+  b.ell(0, -0.224, 0.431, 0.254, 0.13, 0.171, ink, 14, 9)
+  b.ell(0, -0.269, 0.506, 0.16, 0.062, 0.087, 0xff718f)
+  b.ell(0, -0.114, 0.441, 0.311, 0.159, 0.237, 0xe4c4ff, 18, 10)
+  for (const s of [-1, 1]) {
+    b.ell(s * 0.099, -0.081, 0.658, 0.031, 0.025, 0.015, plum, 8, 5)
+    b.beam([s * 0.153, -0.217, 0.581], [s * 0.139, -0.286, 0.581], 0.044, 0.012, snow, 8)
+  }
+  b.at(pose(0, 0.273, 0.405, 0, -0.51), () => star(b, 0.153, 0.048))
+}
+
+function skyFoot(b) {
+  b.ell(0, -0.132, 0, 0.203, 0.276, 0.209, plum)
+  b.ell(0, -0.334, 0, 0.172, 0.096, 0.178, 0xffac5c)
+  b.ell(0, -0.462, 0.079, 0.202, 0.134, 0.249, iris)
+  for (const i of [-1, 0, 1]) {
+    b.ell(i * 0.118, -0.498, 0.259 - 0.038 * i * i, 0.071, 0.071, 0.119, snow, 8, 5)
+  }
+}
+
+function skyTail(b) {
+  const at = t => [0, 0.43 * t * t - 0.177 * sin(t * PI), -1.147 * t]
+  for (let i = 0; i < 8; i++) {
+    const r = t => 0.08 + 0.194 * (1 - t) ** 2
+    const a = i / 8, c = (i + 1) / 8
+    const color = i >= 6 ? i === 6 ? gold : dawn : blend(iris, plum, a)
+    b.beam(at(a), at(c), r(a), r(c), color, 10)
+    b.ball(...at(c), r(c), color, 9, 5)
+  }
+  for (const s of [-1, 1]) {
+    b.at(pose(0.114 * s, 0.16, -1.115, s * 0.43, 0.56, s * 0.61), () => {
+      b.ell(0, 0, 0, 0.089, 0.285, 0.072, s > 0 ? dawn : 0xffcc99, 9, 6)
+    })
+  }
+  b.at(pose(0, 0.46, -1.193, 0.42, 0.31, -0.16), () => star(b, 0.307, 0.109))
+}
+
+// A convex quill, curved up towards the tip. Cross-sections give the long
+// flight feathers a rounded leading edge and real thickness on the upstroke.
+function quill(b, x, y, z, dx, dz, width, arch, colors) {
+  const len = hypot(dx, dz), ux = dx / len, uz = dz / len
+  const rings = [0, 0.18, 0.41, 0.66, 0.76, 0.83, 0.96, 1]
+  const band = [0, 0, 1, 1, 1, 2, 2, 2]
+  const vertex = (i, j) => {
+    const t = rings[i], a = TAU * j / 8
+    const r = width * (0.7 + t * 0.47) * (sin(PI * t) ** 0.51)
+    const slope = (t - 0.5) * (i === 0 || i === rings.length - 1 ? 12 : 1.25)
+    const n = unit([-uz * cos(a) + slope * ux, sin(a) * 2.28, ux * cos(a) + slope * uz])
+    b.v([x + dx * t - uz * r * cos(a), y + arch * t * t + r * 0.38 * sin(a),
+      z + dz * t + ux * r * cos(a)], n, colors[band[i]])
+  }
+  for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < 8; j++) {
+    vertex(i, j); vertex(i + 1, j); vertex(i, j + 1)
+    vertex(i + 1, j); vertex(i + 1, j + 1); vertex(i, j + 1)
+  }
+}
+const primary = [plum, iris, 0xffb4da], secondary = [0x7942cb, lilac, 0xffe6f2]
+const covert = [0xf380bb, dawn, 0xffdb93]
+
+function skyArm(b) {
+  for (let i = 0; i < 4; i++) {
+    quill(b, 0.018 + i * 0.18, 0, -0.01, 0.28 + i * 0.073, -0.86 - i * 0.084,
+      0.218, -0.126, i % 2 ? primary : secondary)
+  }
+  b.ell(0.425, 0, -0.073, 0.589, 0.17, 0.368, lilac, 16, 9)
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
+    quill(b, 0.043 + i * 0.24, s * 0.081, 0.055, 0.268, -0.617 - i * 0.034, 0.208, s * 0.047, covert)
+  }
+  b.ell(0.375, 0, 0.074, 0.536, 0.19, 0.252, snow, 16, 8)
+  b.ell(0.161, 0, -0.023, 0.289, 0.21, 0.309, snow)
+  b.ell(0.486, 0, -0.112, 0.233, 0.191, 0.196, snow)
+}
+
+function skyFan(b) {
+  const tips = [[1.67, 0.08], [1.61, -0.41], [1.42, -0.84], [1.11, -1.16],
+    [0.738, -1.328], [0.36, -1.329], [0.01, -1.247]]
+  for (let i = 0; i < tips.length; i++) {
+    const [x, z] = tips[i]
+    quill(b, 0, -0.009 * i, 0, x, z, 0.227, 0.176 - i * 0.044, i % 2 ? secondary : primary)
+  }
+  for (const s of [-1, 1]) for (let i = 0; i < 5; i++) {
+    const a = 0.37 * i + 0.083
+    quill(b, -0.011, 0.083 * s, -0.038, 1.09 * cos(a), -0.89 * sin(a), 0.205,
+      0.093 - i * 0.023, covert)
+  }
+  b.ell(0.372, 0.062, 0.061, 0.659, 0.146, 0.182, snow, 16, 8)
+  b.ell(0.143, 0.028, -0.068, 0.49, 0.181, 0.236, snow, 14, 9)
+  b.ell(0.026, 0.009, -0.157, 0.285, 0.172, 0.245, snow)
+  for (const s of [-1, 1]) {
+    b.at(pose(0.241, s * 0.202, -0.158, 0, -s * PI / 2, -0.22), () => star(b, 0.181, 0.046))
+  }
+}
+
+function gust(b) {
+  b.mat(2, () => {
+    for (let i = 0; i < 18; i++) {
+      const point = (i, inset) => {
+        const t = i / 9 - 1
+        return [t * 0.78, 0.09 * sin(t * PI), 0.37 - t * t * 0.85 - inset * (1 - t * t)]
+      }
+      b.quad(point(i, 0), point(i + 1, 0), point(i + 1, 0.108), point(i, 0.108), 0xfffee2)
+      b.quad(point(i, 0.108), point(i + 1, 0.108), point(i + 1, 0.32), point(i, 0.32), 0xc695ff)
+      b.quad(point(i, 0.41), point(i + 1, 0.41), point(i + 1, 0.52), point(i, 0.52), dawn)
+    }
+    b.at(pose(0, 0, -0.29), () => star(b, 0.173, 0.074))
+  })
+}
+module.exports = {
+  starShell, skyBody, skyHead, skyBlink: b => skyHead(b, true), skyFoot, skyTail, skyArm, skyFan, gust
+}
+
+},
 './terrain': function(module, require) {
 'use strict'
 
@@ -2933,8 +3325,8 @@ module.exports = { land, terrace, mesa, trailDetails }
 'use strict'
 
 const {
-  TAU, clamp, mix, randomSource, playableBounds, ground, steps, goal, egg,
-  fruitSpots, nests, obstacles
+  TAU, clamp, mix, randomSource, playableBounds, ground, steps, goal, egg, starEgg,
+  fruitSpots, nests, obstacles, palms, signs
 } = require('./island')
 const { abs, sin, cos, sqrt, min, max, atan2, PI } = Math
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
@@ -2944,8 +3336,14 @@ const WALK = 4.6, RIDE = 7.4, GRAVITY = 22
 const STEP_HEIGHT = 0.21
 const MOUNT_REACH = 2.55, SPIN_REACH = 2.36
 const DRAIN = 1.5
+// Target clearance above local ground. Zero means landing, null means walking.
+const HIGH = 3.5, LOW = 1.06, CEILING = 4.85
+const airObstacles = palms.map(([x, z, size]) => [x, z, 0.28 * size, ground(x, z) + 3.4 * size])
+  .concat(signs.map(([x, z]) => [x, z, 0.17, ground(x, z) + 1.6]))
+const names = { dino: '花冠龙', flyer: '星穗龙' }
 const starColors = [0xffd23b, 0xffffca, 0xff983b]
 const foamColors = [0x1ee7d2, 0x99fff1, 0xffffff, 0x52c6ff]
+const wingColors = [0xb092ff, 0xffd247, 0xfff9ed, 0xff8bbe]
 const flowerColors = [0xff7554, 0xffe657, 0x32edc5, 0xf674c2, 0xffffee]
 
 function makeFruit(x, z, i, rise = 0) {
@@ -2955,14 +3353,16 @@ function newGame() {
   const player = {
     x: 0, z: 0, y: ground(0, 0), yaw: PI * 0.84, vx: 0, vz: 0, vy: 0,
     grounded: true, grace: 0.1, jumpBuffer: 0, attackBuffer: 0, attack: 0, cooldown: 0, spin: 0,
-    riding: false, invulnerable: 0, hit: 0, stride: 0, run: 0, land: 0, mount: 0,
+    mountKind: null, get riding() { return this.mountKind !== null },
+    flightTarget: null, bank: 0, invulnerable: 0, hit: 0, stride: 0, run: 0, land: 0, mount: 0,
     stamina: 100
   }
   return {
     phase: 'ready', t: 0, elapsed: 0, endTime: 0,
     player, fruits: fruitSpots.map((a, i) => makeFruit(a[0], a[1], i)),
     egg: { ...egg, y: ground(egg.x, egg.z), broken: false },
-    dino: null, projectiles: [], particles: [],
+    starEgg: { ...starEgg, y: ground(starEgg.x, starEgg.z), broken: false },
+    dino: null, flyer: null, projectiles: [], particles: [],
     enemies: nests.map(([type, x, z, span, phase], i) => ({
       type, id: i, x, z, y: ground(x, z), home: { x, z }, span, phase, yaw: PI,
       hp: type === 1 ? 2 : 1, hurt: 0, stride: 0, chase: false, death: 0, lift: 0
@@ -2973,22 +3373,55 @@ function newGame() {
   }
 }
 
-function notify(w, text, time = 1.6) {
+function notify(w, text, time = 1.6, keys = '') {
   w.note = text
+  w.keyNote = keys
   w.noteTime = time
 }
-function canRide(w) {
-  return !!w.dino && !w.player.riding && dist(w.player, w.dino) <= MOUNT_REACH &&
-    abs(w.player.y - w.dino.y) < 1.65
-}
-function hint(w, yaw) {
+function rideTarget(w) {
   const p = w.player
-  if (w.noteTime > 0) return w.note
-  if (w.phase === 'ready') return '摇杆移动  /  跳跃  /  攻击  /  骑乘'
-  if (!w.egg.broken && dist(p, w.egg) < 4.3) {
-    return dist(p, w.egg) < SPIN_REACH ? '按「攻击」打碎斑点蛋' : '再靠近斑点蛋一些'
+  if (p.riding) return null
+  let best = MOUNT_REACH, kind = null
+  for (const id of ['dino', 'flyer']) {
+    const d = w[id]
+    if (!d || abs(p.y - d.y) >= 1.65) continue
+    const distance = dist(p, d)
+    if (distance <= best) { best = distance; kind = id }
   }
-  if (canRide(w)) return '按「骑乘」骑上花冠龙'
+  return kind
+}
+function canRide(w) {
+  return rideTarget(w) !== null
+}
+function nearestEgg(w) {
+  if (w.egg.broken) return w.starEgg.broken ? null : w.starEgg
+  return w.starEgg.broken || dist(w.player, w.egg) <= dist(w.player, w.starEgg) ? w.egg : w.starEgg
+}
+function flightAction(p) {
+  return p.flightTarget === HIGH ? '低飞' : p.flightTarget === LOW ? '升高' : '起飞'
+}
+function hint(w, yaw, keyboard = false) {
+  const p = w.player
+  if (w.noteTime > 0) return keyboard && w.keyNote || w.note
+  if (w.phase === 'ready') return keyboard ? 'WASD 或摇杆移动，按 J 打碎左前方的紫蛋' : '摇杆移动，攻击左前方的紫蛋可孵出星穗龙'
+  const target = rideTarget(w)
+  if (target) return (keyboard ? '按 E ' : '按「骑乘」') + '骑上' + names[target]
+  if (p.flightTarget === 0) return '正在降落，落地后可下龙'
+  if (p.flightTarget !== null) {
+    if (p.stamina < 28 && p.flightTarget === HIGH) return '体力不足，低飞捡水果！'
+    if (p.z > 74) return '靠近红旗就能通关'
+    const height = (p.y - ground(p.x, p.z)).toFixed(1)
+    const action = flightAction(p)
+    const tip = p.flightTarget === HIGH ? '点「低飞」捡水果' : '点「升高」越过草台'
+    return '离地 ' + height + ' 米　' + (keyboard ? '空格' + action + '　E 降落' : tip)
+  }
+  const e = nearestEgg(w)
+  if (e && dist(p, e) < (p.riding ? SPIN_REACH : 4.3)) {
+    const name = e === w.egg ? '斑点蛋' : '紫色星纹蛋'
+    if (p.riding) return '先下龙，再攻击' + name
+    return dist(p, e) < SPIN_REACH ? (keyboard ? '按 J ' : '按「攻击」') + '打碎' + name : '再靠近' + name + '一些'
+  }
+  if (p.mountKind === 'flyer') return keyboard ? '空格起飞　J 风刃　E 下龙' : '点「起飞」升空，摇杆控制方向'
   if (steps.some(s => s.z - p.z < (p.riding ? 5 : 4) && s.z - p.z > 0)) return '向前移动，跳上草台'
   if (p.stamina < 28) return '体力不足，快去捡水果！'
   if (p.z > 74) return '靠近红旗就能通关'
@@ -3024,6 +3457,10 @@ function updateEffects(w, dt) {
   }
   w.particles.length = num
   if (w.dino) w.dino.hatch = max(0, w.dino.hatch - dt)
+  if (w.flyer) {
+    w.flyer.hatch = max(0, w.flyer.hatch - dt)
+    w.flyer.park = max(0, w.flyer.park - dt)
+  }
   for (const f of w.fruits) f.rise = max(0, f.rise - dt)
   for (const e of w.enemies) {
     e.hurt = max(0, e.hurt - dt)
@@ -3057,6 +3494,10 @@ function separate(p, cx, cz, r, clearance = STEP_HEIGHT) {
   if (d < r && d > 0) {
     moveAxis(p, 'x', x * (r / d - 1), clearance)
     moveAxis(p, 'z', z * (r / d - 1), clearance)
+  } else if (d === 0 && p.mountKind === 'flyer') {
+    // Landing directly on the centre of a solid object has no radial normal.
+    moveAxis(p, 'x', p.x > 0 ? -r : r, clearance)
+    if (p.x === cx) moveAxis(p, 'z', r, clearance)
   }
 }
 function walk(p, dx, dz, radius, clearance = STEP_HEIGHT) {
@@ -3075,51 +3516,114 @@ function bump(p, oldX, oldZ, obj, radius) {
   if (abs(p.x - obj.x) < abs(oldX - obj.x)) p.x = oldX
   if (abs(p.z - obj.z) < abs(oldZ - obj.z)) p.z = oldZ
 }
-function ride(w) {
-  const p = w.player, d = w.dino
-  if (p.riding) {
-    p.riding = false
-    d.x = p.x
-    d.z = p.z
-    d.yaw = p.yaw + 0.3
-    d.y = ground(p.x, p.z)
-    // Place the parked companion beside the rider, without crossing a cliff.
-    const a = p.yaw + PI / 2
-    for (const off of [0, PI, PI / 2, -PI / 2]) {
-      const x = p.x + sin(a + off) * 1.44
-      const z = p.z + cos(a + off) * 1.44
-      const b = playableBounds(z, 0.68), y = ground(x, z)
-      if (z > -7 && z < 85 && x > b[0] && x < b[1] &&
-          abs(y - d.y) < 0.5 && !obstacles.some(o => Math.hypot(x - o[0], z - o[1]) < 0.9)) {
-        Object.assign(d, { x, z, y })
-        break
-      }
-    }
-    p.vy = max(p.vy, 3.4)
-    p.grounded = false
-    p.mount = p.attack = 0
-    notify(w, '已下龙，靠近可再次骑乘', 1.25)
-    w.sounds.push('off')
-  } else if (canRide(w)) {
-    p.riding = true
-    p.mount = 0.32
-    d.from = { x: d.x, y: d.y, z: d.z, yaw: d.yaw }
-    p.attack = p.attackBuffer = p.cooldown = 0
-    w.stats.rides++
-    burst(w, p, 0.42, foamColors, 14, 0.93)
-    notify(w, '花冠龙会喷水，还能挡一次伤害', 2.35)
-    w.sounds.push('ride')
-  } else {
-    notify(w, !w.egg.broken ? '先用攻击打碎斑点蛋' : d ? '再靠近花冠龙一些' : '花冠龙已为你挡下伤害')
+function parkingSpot(w, d, other) {
+  const p = w.player, floor = ground(p.x, p.z)
+  function trySpot(gap, off) {
+    const a = p.yaw + off
+    const x = p.x + sin(a) * gap, z = p.z + cos(a) * gap
+    const b = playableBounds(z, 0.68), y = ground(x, z)
+    if (z <= -7 || z >= 85 || x <= b[0] || x >= b[1] || abs(y - floor) >= 0.5 ||
+        (other && dist({ x, z }, other) <= 1.98) ||
+        [w.egg, w.starEgg].some(e => !e.broken && dist({ x, z }, e) <= 1.6) ||
+        obstacles.some(o => Math.hypot(x - o[0], z - o[1]) < 0.9)) return null
+    const yaw = d === w.flyer ? a + PI - Math.sign(off) * 0.93 : p.yaw + 0.3
+    return { x, z, y, yaw }
   }
+  // Keep the original side preference. Narrow gaps between a ledge and
+  // the coast can require a finer search, still within remounting range.
+  for (const off of [2, -2, 4, 0, 1, -1, 3, -3]) {
+    const spot = trySpot(d === w.dino ? 1.44 : 1.78, off * PI / 4)
+    if (spot) return spot
+  }
+  for (const gap of [1.65, 2.25]) {
+    for (let i = -15; i <= 16; ++i) {
+      const spot = trySpot(gap, i * PI / 16)
+      if (spot) return spot
+    }
+  }
+  return null
 }
-function hatch(w) {
-  const e = w.egg
+function park(w) {
+  const p = w.player, d = w[p.mountKind]
+  const other = d === w.dino ? w.flyer : w.dino
+  const spot = parkingSpot(w, d, other)
+  if (!spot) return notify(w, '这里太窄，挪到平地再下龙')
+  if (d === w.flyer) {
+    d.hatch = 0
+    d.park = 0.32
+    d.from = { x: p.x, y: p.y, z: p.z, yaw: p.yaw }
+  }
+  Object.assign(d, spot)
+  p.mountKind = null
+  p.vy = max(p.vy, 3.4)
+  p.grounded = false
+  p.mount = p.attack = 0
+  notify(w, other ? '已下龙，靠近哪只就骑哪只' : '已下龙，靠近可再次骑乘', 1.25)
+  w.sounds.push('off')
+}
+function ride(w) {
+  const p = w.player
+  if (p.flightTarget !== null) {
+    if (p.flightTarget !== 0) w.sounds.push('descend')
+    p.flightTarget = 0
+    w.noteTime = 0
+    return
+  }
+  if (p.riding) {
+    if (p.mountKind === 'flyer' && !p.grounded) return notify(w, '等落地后再下龙', 0.55)
+    park(w)
+    return
+  }
+  const target = rideTarget(w)
+  if (!target) {
+    const e = nearestEgg(w)
+    if (e && (dist(p, e) < 4.3 || (!w.dino && !w.flyer))) {
+      notify(w, e === w.egg ? '先用攻击打碎斑点蛋' : '先用攻击打碎紫色星纹蛋')
+    } else notify(w, w.dino || w.flyer ? '再靠近坐骑一些' : '坐骑已为你挡下伤害')
+    return
+  }
+  const d = w[target], flyer = target === 'flyer'
+  p.mountKind = target
+  p.mount = 0.32
+  if (flyer) {
+    d.park = 0
+    // The walking margin is narrower. Fit the rider inside the island
+    // immediately, even when standing still at the lip of a raised ledge.
+    const edge = playableBounds(p.z, 0.59)
+    p.x = clamp(p.x, edge[0], edge[1])
+    p.y = max(p.y, ground(p.x, p.z))
+  }
+  d.from = { x: d.x, y: d.y, z: d.z, yaw: d.yaw }
+  p.attack = p.attackBuffer = p.cooldown = 0
+  w.stats.rides++
+  burst(w, p, 0.42, flyer ? wingColors : foamColors, 14, 0.93)
+  if (flyer) notify(w, '星穗龙能挡一次伤害，点「起飞」升空', 2.35, '星穗龙能挡一次伤害，按空格起飞')
+  else notify(w, '花冠龙会喷水，还能挡一次伤害', 2.35)
+  w.sounds.push('ride')
+}
+function hatch(w, e) {
+  const flyer = e === w.starEgg
+  const kind = flyer ? 'flyer' : 'dino'
   e.broken = true
-  w.dino = { x: e.x, z: e.z, y: e.y, yaw: PI * 0.75, hatch: 0.46 }
-  burst(w, e, 0.92, [0xfff7d4, 0x14c3b4, 0xffbe49, 0xffffff], 28, 1.37)
+  const d = { x: e.x, z: e.z, y: e.y, yaw: PI * 0.75, hatch: flyer ? 1.5 : 0.46 }
+  w[kind] = d
+  if (flyer) {
+    d.park = 0
+    d.liftOff = 0
+    // Hop out beside the player instead of hiding directly behind their head.
+    // Keep even a spin at maximum range within reach of the ride button.
+    const dx = e.x - w.player.x, dz = e.z - w.player.z
+    const space = min(1.76, sqrt(max(0, 2.32 ** 2 - dz * dz)))
+    const x = e.x + (dx >= 0 ? 1 : -1) * max(0, space - abs(dx))
+    if (!w.dino || dist({ x, z: e.z }, w.dino) > 1.98) {
+      d.x = x
+      d.y = ground(x, e.z)
+    }
+    d.yaw = dx >= 0 ? PI * 0.78 : PI * 0.956
+  }
+  burst(w, e, 0.92, flyer ? wingColors : [0xfff7d4, 0x14c3b4, 0xffbe49, 0xffffff], 28, 1.37)
   w.sounds.push('hatch')
-  notify(w, '花冠龙破壳啦！按「骑乘」上龙', 2)
+  notify(w, names[kind] + '破壳啦！按「骑乘」上龙', 2, names[kind] + '破壳啦！按 E 骑乘')
 }
 function strike(w, e, damage) {
   if (e.hp <= 0 || e.hurt > 0) return
@@ -3161,17 +3665,21 @@ function attack(w) {
   }
   const speed = 16.8
   const vy = target ? (target.y + target.lift + 0.54 - p.y - 1.1) * speed / max(1.35, best) : -0.64
+  // A gust starts on the same sloping line as its target, even from above.
+  const wind = p.mountKind === 'flyer'
   w.projectiles.push({
-    x: p.x + sin(a) * 0.72, z: p.z + cos(a) * 0.72, y: p.y + 1.12,
-    vx: sin(a) * speed, vz: cos(a) * speed, vy, life: 0.56
+    x: p.x + sin(a) * 0.72, z: p.z + cos(a) * 0.72, y: p.y + 1.12 + (wind ? vy * 0.72 / speed : 0),
+    vx: sin(a) * speed, vz: cos(a) * speed, vy, life: 0.56, wind
   })
-  w.sounds.push('splash')
+  w.sounds.push(wind ? 'gust' : 'splash')
 }
 
 function updateAttacks(w, dt) {
   const p = w.player
   if (!p.riding && p.attack > 0.065) {
-    if (!w.egg.broken && dist(p, w.egg) < SPIN_REACH && abs(p.y - w.egg.y) < 1.52) hatch(w)
+    for (const e of [w.egg, w.starEgg]) {
+      if (!e.broken && dist(p, e) < SPIN_REACH && abs(p.y - e.y) < 1.52) hatch(w, e)
+    }
     for (const e of w.enemies) {
       if (e.spin !== p.spin && dist(e, p) < SPIN_REACH && abs(p.y - e.y - e.lift) < 1.32) {
         e.spin = p.spin
@@ -3194,7 +3702,7 @@ function updateAttacks(w, dt) {
       }
     }
     if (q.life > 0) w.projectiles[num++] = q
-    else burst(w, q, 0, foamColors, 9, 0.82)
+    else burst(w, q, 0, q.wind ? wingColors : foamColors, 9, 0.82)
   }
   w.projectiles.length = num
 }
@@ -3209,12 +3717,13 @@ function hurt(w, e) {
   p.grounded = false
   p.hit = 0.23
   if (p.riding) {
-    p.riding = false
+    const kind = p.mountKind
+    w[kind] = null
+    p.mountKind = p.flightTarget = null
     p.attack = p.mount = 0
-    w.dino = null
     w.stats.blocks++
-    burst(w, p, 0.86, foamColors, 27, 1.36)
-    notify(w, '花冠龙挡下一击，体力未受损！', 1.95)
+    burst(w, p, 0.86, kind === 'flyer' ? wingColors : foamColors, 27, 1.36)
+    notify(w, names[kind] + '挡下一击，体力未受损！', 1.95)
     w.sounds.push('block')
   } else {
     p.stamina -= 24
@@ -3253,6 +3762,42 @@ function updateEnemies(w, dt) {
   }
 }
 
+function changeAltitude(w) {
+  const p = w.player
+  const takeoff = p.flightTarget === null
+  p.flightTarget = p.flightTarget === HIGH ? LOW : HIGH
+  p.jumpBuffer = p.grace = 0
+  p.grounded = false
+  if (takeoff) {
+    w.flyer.liftOff = w.t
+    p.vy = max(0, p.vy)
+    burst(w, p, 0.12, wingColors, 18, 0.86)
+  }
+  w.noteTime = 0
+  w.sounds.push(p.flightTarget === HIGH ? 'ascend' : 'descend')
+}
+function flyPast(p, x, z, radius, top) {
+  // Ease into lateral contact on descent, including when the player was
+  // hovering right above the centre of an egg, a parked mount, or a palm.
+  const extent = clamp((top + 0.9 - p.y) / 0.9, 0, 1)
+  if (extent) separate(p, x, z, radius * extent)
+}
+function fly(p, dt) {
+  // Follow slopes smoothly, without snapping to a higher or lower terrace.
+  // Keep a small downward speed on final approach to guarantee touchdown.
+  const height = p.y - ground(p.x, p.z)
+  const desired = clamp((p.flightTarget - height) * 6, -4.4, p.flightTarget ? 5.7 : -0.85)
+  p.vy = mix(p.vy, desired, 1 - Math.exp(-18 * dt))
+  p.y += p.vy * dt
+  moveAxis(p, 'x', p.vx * dt, STEP_HEIGHT)
+  moveAxis(p, 'z', p.vz * dt, STEP_HEIGHT)
+  // Above the scenery the same island boundary applies. Reintroduce solid
+  // obstacles on approach, before the rider can land inside a trunk or sign.
+  for (const [x, z, radius, top] of airObstacles) {
+    flyPast(p, x, z, radius + 0.46, top)
+  }
+}
+
 function movePlayer(w, dt, cmd) {
   const p = w.player
   p.invulnerable = max(0, p.invulnerable - dt)
@@ -3267,9 +3812,12 @@ function movePlayer(w, dt, cmd) {
   let dx = cmd.x || 0, dz = cmd.z || 0
   const len = Math.hypot(dx, dz)
   if (len > 1) { dx /= len; dz /= len }
-  if (len > 0.05) p.yaw += angle(atan2(dx, dz) - p.yaw) * (1 - Math.exp(-18 * dt))
+  const turn = len > 0.05 ? angle(atan2(dx, dz) - p.yaw) : 0
+  p.yaw += turn * (1 - Math.exp(-18 * dt))
   if (cmd.ride) ride(w)
-  if (p.jumpBuffer > 0 && p.grace > 0 && !p.hit) {
+  if (p.mountKind === 'flyer' && p.jumpBuffer > 0 && !p.hit) {
+    changeAltitude(w)
+  } else if (p.jumpBuffer > 0 && p.grace > 0 && !p.hit) {
     p.vy = p.riding ? 9.13 : 8.55
     p.jumpBuffer = p.grace = 0
     p.grounded = false
@@ -3285,16 +3833,40 @@ function movePlayer(w, dt, cmd) {
   p.vx = mix(p.vx, dx * speed, 1 - Math.exp(-dt * accel))
   p.vz = mix(p.vz, dz * speed, 1 - Math.exp(-dt * accel))
   const x = p.x, z = p.z
-  p.vy -= GRAVITY * dt
-  p.y += p.vy * dt
-  walk(p, p.vx * dt, p.vz * dt, p.riding ? 0.46 : 0.33)
-  if (!w.egg.broken) bump(p, x, z, w.egg, 1.18)
-  if (w.dino && !p.riding && abs(p.y - w.dino.y) < 1.26) {
-    if (w.dino.hatch > 0) bump(p, x, z, w.dino, 1.18)
-    else separate(p, w.dino.x, w.dino.z, 1.066)
+  if (p.flightTarget !== null) {
+    p.bank = mix(p.bank, -0.49 * clamp(turn, -1, 1), 1 - Math.exp(-8 * dt))
+    fly(p, dt)
+  } else {
+    p.bank = 0
+    p.vy -= GRAVITY * dt
+    p.y += p.vy * dt
+    walk(p, p.vx * dt, p.vz * dt, p.riding ? 0.46 : 0.33)
+  }
+  for (const e of [w.egg, w.starEgg]) {
+    if (e.broken) continue
+    if (p.flightTarget !== null) flyPast(p, e.x, e.z, 1.18, e.y + 1.86)
+    else bump(p, x, z, e, 1.18)
+  }
+  for (const d of [w.dino, w.flyer]) {
+    if (!d || d === w[p.mountKind] || p.y <= d.y - 1.26) continue
+    if (p.flightTarget !== null) flyPast(p, d.x, d.z, 1.54, d.y + 1.26)
+    else if (p.y - d.y >= 1.26) continue
+    else if (d === w.flyer) separate(p, d.x, d.z, p.riding ? 1.86 : 1.52)
+    else if (d.hatch > 0) bump(p, x, z, d, 1.18)
+    else separate(p, d.x, d.z, p.riding ? 1.54 : 1.066)
   }
   const floor = ground(p.x, p.z)
-  if (p.y <= floor || (p.grounded && p.y < floor + 0.14)) {
+  if (p.flightTarget !== null) p.y = min(p.y, floor + CEILING)
+  if (p.flightTarget > 0) {
+    p.y = max(p.y, floor + 0.01)
+  } else if (p.y <= floor || (p.grounded && p.y < floor + 0.14)) {
+    if (p.flightTarget === 0) {
+      p.flightTarget = null
+      p.land = 0.17
+      burst(w, p, 0.1, wingColors, 11, 0.62)
+      notify(w, '已落地，点「下龙」离开坐骑', 1.55, '已落地，按 E 下龙')
+      w.sounds.push('land')
+    }
     if (!p.grounded && p.vy < -3.5) {
       p.land = 0.17
       burst(w, p, 0.03, [0xffebc2, 0xfff3d9], 6, 0.63)
@@ -3306,7 +3878,7 @@ function movePlayer(w, dt, cmd) {
   const stride = Math.hypot(p.x - x, p.z - z)
   p.run = mix(p.run, clamp(stride / (dt * speed), 0, 1), 1 - Math.exp(-dt * 16))
   p.stride += stride * (p.riding ? 2.72 : 3.38)
-  if (p.riding) Object.assign(w.dino, { x: p.x, z: p.z, y: p.y, yaw: p.yaw })
+  if (p.riding) Object.assign(w[p.mountKind], { x: p.x, z: p.z, y: p.y, yaw: p.yaw })
 }
 
 function collect(w) {
@@ -3358,7 +3930,7 @@ function step(w, cmd = {}) {
   }
 }
 const goalPoint = { ...goal, y: ground(goal.x, goal.z) }
-module.exports = { newGame, step, fixedStep, canRide, hint, angle, goalPoint }
+module.exports = { newGame, step, fixedStep, canRide, rideTarget, flightAction, hint, angle, goalPoint }
 
 }
 };
@@ -3376,6 +3948,7 @@ const canvas = document.getElementById('play')
 const notice = document.getElementById('notice')
 const live = document.getElementById('state')
 const Audio = window.AudioContext || window.webkitAudioContext
+const { hint, flightAction } = require('./world')
 function view() {
   const css = getComputedStyle(document.getElementById('safe'))
   const inset = name => parseFloat(css['padding' + name]) || 0
@@ -3384,22 +3957,38 @@ function view() {
     safe: { top: inset('Top'), bottom: inset('Bottom'), left: inset('Left'), right: inset('Right') }
   }
 }
+function announcement(game) {
+  const w = game.world, p = w.player
+  const keys = game.keyboard
+  if (game.paused) return keys ? '已暂停。回车继续。' : '已暂停。点「继续游戏」恢复。'
+  if (w.phase === 'won') return keys ? '通关成功！回车再玩一次。' : '通关成功！点「再玩一次」。'
+  if (w.phase === 'lost') return keys ? '体力耗尽。回车重新挑战。' : '体力耗尽。点「重新挑战」。'
+  // Announce changes of mode, not every tenth of a metre during ascent.
+  if (p.flightTarget > 0) {
+    const action = flightAction(p)
+    return '骑乘星穗龙，' + (keys ? '空格' + action + '，J 风刃，E 降落。' :
+      '摇杆移动，点「' + action + '」切换高度，点「降落」落地。')
+  }
+  const tip = hint(w, game.cam.yaw, keys)
+  if (tip) return tip
+  if (p.riding) return keys ? '骑乘花冠龙，按 J 喷水。' : '骑乘花冠龙，点「喷水」攻击。'
+  return '沿水果向山顶红旗前进。'
+}
 function present(game) {
-  const w = game.world
-  const note = game.paused ? '已暂停。回车继续。' :
-    w.phase === 'won' ? '通关成功！回车再玩一次。' :
-    w.phase === 'lost' ? '体力耗尽。回车重新挑战。' :
-    w.noteTime > 0 ? w.note : w.player.riding ? '骑乘中，按 J 喷水。' : '沿水果前进，攻击斑点蛋。'
+  const note = announcement(game)
   if (live.textContent !== note) live.textContent = note
 }
 function run() {
   const { mount } = require('./runtime')
+  const keyboard = !matchMedia('(pointer: coarse)').matches
+  if (!keyboard) canvas.setAttribute('aria-label',
+    '第一关。摇杆移动，向山顶红旗前进。攻击左前方的紫蛋可孵出星穗龙。点骑乘，蓝键起飞或切换高度，绿键降落，落地后再点下龙。')
   const hudCanvas = document.createElement('canvas')
   hudCanvas.getContext('2d', { willReadFrequently: true })
   const app = mount({
     canvas, hudCanvas, view, present,
     now: () => performance.now(), makeAudio: Audio ? () => new Audio() : null,
-    keyboard: !matchMedia('(pointer: coarse)').matches
+    keyboard
   })
   const pointer = (id, type, x, y) => app.pointer(id, type, x, y)
   const opts = { passive: false }
