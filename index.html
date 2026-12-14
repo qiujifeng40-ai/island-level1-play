@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="icon" href="data:,">
-  <title>第一关 · 海岛试玩</title>
+  <title>选关 · 海岛试玩</title>
   <style>
     * { box-sizing: border-box; touch-action: none; -webkit-touch-callout: none; user-select: none; }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; background: #64d6f6; }
@@ -19,7 +19,7 @@
   </style>
 </head>
 <body>
-  <canvas id="play" tabindex="0" role="application" aria-label="第一关。向山顶红旗前进。摇杆或方向键移动，空格跳跃，J 攻击，E 骑乘，Esc 暂停。左前方紫蛋可孵出星穗龙。骑上后空格起飞或切换高低，E 降落，落地后 E 下龙。"></canvas>
+  <canvas id="play" tabindex="0" role="application" aria-label="选择关卡。按 1 进入第一关，按 2 进入终极难度。"></canvas>
   <div id="safe"></div>
   <div role="status" aria-live="polite" id="state"></div>
   <div id="notice">正在生成小岛…<noscript>请启用 JavaScript 试玩。</noscript></div>
@@ -294,6 +294,14 @@ const { TAU, randomSource } = require('./island')
 // Per-event envelopes, in seconds and hertz. Synthesis is local and lazy.
 // Each row represents delay, duration, initial/final frequency, level, noise.
 const effects = {
+  weapon: [[0, 0.22, 523, 659, 0.104], [0.09, 0.2, 784, 988, 0.098],
+    [0.18, 0.42, 1047, 1054, 0.12], [0.28, 0.36, 1568, 1579, 0.071]],
+  checkpoint: [[0, 0.18, 659, 659, 0.08], [0.126, 0.34, 988, 1047, 0.085]],
+  crack: [[0, 0.118, 348, 115, 0.137, 0.77], [0.117, 0.09, 240, 85, 0.084, 0.68]],
+  crumble: [[0, 0.44, 129, 42, 0.11, 0.62], [0.16, 0.24, 92, 41, 0.087, 0.72]],
+  rescue: [[0, 0.28, 143, 517, 0.122, 0.57], [0.14, 0.31, 393, 728, 0.064]],
+  ray: [[0, 0.22, 510, 720, 0.086], [0.24, 0.32, 650, 920, 0.086]],
+  rush: [[0, 0.32, 510, 95, 0.106, 0.72]],
   fruit: [[0, 0.092, 740, 983, 0.123], [0.069, 0.193, 1320, 1378, 0.091]],
   spin: [[0, 0.185, 274, 85, 0.061, 0.51], [0.019, 0.12, 626, 219, 0.027, 0.48]],
   jump: [[0, 0.185, 346, 732, 0.102], [0.048, 0.162, 692, 1464, 0.024]],
@@ -367,23 +375,220 @@ function createAudio(makeContext) {
 module.exports = { createAudio }
 
 },
+'./bridges': function(module, require) {
+'use strict'
+
+const { TAU, mix } = require('./island')
+const { trail, ground, crossings, ledges } = require('./ultimate')
+const { pose, up, tint } = require('./mesh')
+const { post, pennants } = require('./props')
+const { sin, cos, PI, ceil } = Math
+
+// Match the golden double arrow on the sprint button.
+function arrows(b, x, y, z, size, turn = 0, color = 0xfff2a6) {
+  b.at(pose(x, y, z, turn, 0, 0, size), () => {
+    for (const v of [-0.23, 0.23]) for (const s of [-1, 1]) {
+      const stripe = (h, offset, col) => {
+        const a = v + 0.19 + offset
+        b.quad([0, h, a], [0.61 * s, h, a - 0.31], [0.61 * s, h, a - 0.52], [0, h, a - 0.21], col, up)
+      }
+      stripe(0.017, -0.073, 0xb36026)
+      b.mat(2, () => stripe(0.031, 0, color))
+    }
+  })
+}
+function bridge(b, c) {
+  const n = ceil((c.to - c.from) / 0.39)
+  const step = (c.to - c.from) / n
+  for (let i = 0; i < n; i++) {
+    const z = c.from + (i + 0.5) * step, w = c.half * 2
+    b.box(c.x, c.y - 0.113, z, w + 0.08 * sin(i * 14), 0.215, step - 0.02, [0xd68543, 0xdf8b46, 0xc2733a, 0xe19a52][i % 4])
+    b.box(c.x, c.y, z - step * 0.31, w - 0.068, 0.009, 0.043, 0xf4b364)
+    b.box(c.x + sin(i) * 0.52, c.y, z + step * 0.21, w * 0.39, 0.004, 0.028, 0xb66936)
+    for (const side of [-1, 1]) {
+      b.beam([c.x + side * (c.half - 0.19), c.y, z],
+        [c.x + side * (c.half - 0.19), c.y + 0.021, z], 0.06, 0.05, 0x663f37, 6)
+    }
+  }
+  for (const side of [-1, 1]) {
+    const x = c.x + side * c.half
+    const segments = ceil((c.to - c.from) / 2.5)
+    let prev
+    for (let i = 0; i <= segments; i++) {
+      const z = mix(c.from, c.to, i / segments)
+      post(b, x, c.y - 0.34, z, 1.2, 0.1)
+      const p = [x, c.y + 0.64, z]
+      if (prev) {
+        pennants(b, prev, p, 0.16, 6, false)
+        b.beam([x, c.y - 0.23, prev[2]], [x, c.y - 0.23, z], 0.132, 0.132, 0x743c24)
+        b.beam([x, c.y - 0.23, prev[2]], [x, c.y + 0.15, prev[2]], 0.123, 0.123, 0x12968d)
+      }
+      prev = p
+    }
+  }
+}
+function dock(b, c) {
+  const gap = c.kind === 'gap', ferry = c.kind === 'ferry'
+  const x = trail(c.from), w = gap ? 1.82 : c.half
+  const color = ferry ? 0x17b3bb : gap ? 0xf28416 : 0x803d34
+  for (const z of [c.from, c.to]) {
+    const dir = z === c.from ? -1 : 1
+    b.box(x, c.y + 0.011, z + dir * 0.16, 2 * w, 0.045, 0.32, color)
+    for (let i = -3; i <= 3; ++i) {
+      b.at(pose(x + w * i * 0.268, c.y + 0.038, z + dir * 0.16, 0.45), () => {
+        b.box(0, 0, 0, 0.18, 0.012, 0.26, 0xffe36a)
+      })
+    }
+    for (const side of [-1, 1]) {
+      const edge = x + side * (w + 0.27)
+      post(b, edge, c.y - 0.3, z + dir * 0.18, 1.09, 0.114)
+      b.beam([edge, c.y + 0.18, z + dir * 0.18], [edge, c.y + 0.54, z + dir * 0.18], 0.136, 0.131, color)
+      b.ball(edge, c.y + 0.86, z + dir * 0.18, 0.144, 0xffcc24)
+    }
+    if (gap || ferry) arrows(b, x, c.y, z + dir * 1.25, 1.21, 0, gap ? 0xffed56 : 0xa6ffff)
+  }
+  if (ferry) {
+    for (const side of [-1, 1]) {
+      const edge = x + side * (w - 0.39)
+      b.beam([edge, c.y - 0.5, c.from], [edge, c.y - 0.5, c.to], 0.072, 0.072, 0x3a6170, 7)
+      for (let z = c.from + 0.5; z < c.to; z += 1) {
+        b.beam([edge, c.y - 0.5, z], [edge, c.y - 0.5, z + 0.26], 0.084, 0.084, 0xffde75)
+      }
+    }
+  }
+}
+function raft(b, c) {
+  b.box(0, -0.32, 0, c.half * 2, 0.44, c.length, 0x195267)
+  b.box(0, -0.14, 0, c.half * 2 + 0.02, 0.24, c.length + 0.02, 0x11bfc0)
+  for (let i = 0; i < 8; ++i) {
+    const z = c.length * ((i + 0.5) / 8 - 0.5)
+    b.box(0, -0.046, z, c.half * 2 - 0.38, 0.1, c.length / 8 - 0.022, i % 2 ? 0x21bbcc : 0x47d7da)
+  }
+  for (const s of [-1, 1]) {
+    const x = s * (c.half - 0.1)
+    b.box(x, -0.043, 0, 0.214, 0.164, c.length, 0xffac15)
+    b.box(x, 0.04, 0, 0.081, 0.019, c.length - 0.12, 0xffec72)
+    for (const dir of [-1, 1]) {
+      const z = dir * (c.length / 2 - 0.11)
+      b.box(0, -0.024, z, c.half * 2 - 0.4, 0.08, 0.19, 0xffcd34)
+      b.ball(x, -0.047, z, 0.213, 0x99613f, 8, 6)
+      b.ball(x, 0.047, z, 0.158, 0xffcd37, 8, 6)
+    }
+  }
+  arrows(b, 0, 0.016, 0.41, 1.23, 0, 0xfff9d3)
+  arrows(b, 0, 0.016, -0.51, 1.23, PI, 0xfff9d3)
+}
+
+// Four-sided sandstone tiles split along crooked radial seams. Each wedge
+// has a bevel and a dark inner wall, visible as the cracks widen.
+function slab(b, c, breaking) {
+  const w = c.half - 0.014, d = (c.to - c.from) / (2 * c.count) - 0.013
+  const edge = [[-w, -d], [-0.39, -d], [w, -d], [w, 0.51], [w, d], [0.47, d], [-w, d], [-w, -0.14]]
+  const core = [-0.2, 0.14]
+  const gap = breaking ? 0.077 : 0.026
+  const pt = (v, h = 0) => [v[0], h, v[1]]
+  const seam = (v, i) => {
+    const bend = i % 2 ? 1 : -1
+    return [core, [v[0] * 0.38 - bend * 0.13, v[1] * 0.49 + 0.11],
+      [v[0] * 0.76 + bend * 0.11, v[1] * 0.65], v]
+  }
+  b.box(0, -0.278, 0, 2 * w - 0.027, 0.46, 2 * d - 0.027, breaking ? 0xff592f : 0x713d33)
+  for (let i = 0; i < 8; i++) {
+    const a = edge[i], z = edge[(i + 1) % 8]
+    const mid = [(a[0] + z[0] - 0.25) / 3, (a[1] + z[1]) / 3]
+    const wedge = [...seam(a, i), ...seam(z, i + 1).reverse().slice(0, 3)]
+    const face = [0xe49450, 0xeda863, 0xeaa467, 0xe39550][i % 4]
+    const corners = wedge.map(v => pt([mix(v[0], mid[0], gap), mix(v[1], mid[1], gap)]))
+    for (let j = 0; j < corners.length; j++) {
+      const p = corners[j], q = corners[(j + 1) % corners.length]
+      b.tri(pt(mid), p, q, breaking ? tint(face, 0.89) : face, up)
+      b.quad(p, q, pt(wedge[(j + 1) % corners.length], -0.09), pt(wedge[j], -0.09), breaking ? 0xff4b22 : 0x92513e, up)
+    }
+    b.quad(pt(a), pt(z), pt(z, -0.49), pt(a, -0.49), i % 2 ? 0xb36944 : 0x904e39, [a[0], 0, a[1]])
+  }
+  for (const s of [-1, 1]) {
+    const x = (w - 0.286) * s
+    b.mat(2, () => {
+      b.tri([x - 0.22, 0.016, -0.18], [x + 0.22, 0.016, -0.18], [x, 0.016, 0.28], 0xffdf4a, up)
+      b.box(x, 0.026, 0.061, 0.053, 0.01, 0.165, 0x753734)
+      b.box(x, 0.026, -0.084, 0.052, 0.01, 0.052, 0x753734)
+    })
+  }
+}
+function waypoint(b, lit) {
+  for (const side of [-1, 1]) {
+    const x = side * 2.68
+    post(b, x, 0, 0, 2.64, 0.17)
+    for (const h of [0.21, 1.85, 2.27]) {
+      b.beam([x, h, 0], [x, h + 0.11, 0], 0.197, 0.178, 0xffbc2d)
+    }
+    b.at(pose(x, 2.75, 0, 0.6, 0, 0), () => {
+      const color = lit ? 0x4cffbb : 0xffc528
+      b.mat(2, () => {
+        b.beam([0, -0.37, 0], [0, 0.07, 0], 0, 0.29, color, 6)
+        b.beam([0, 0.07, 0], [0, 0.36, 0], 0.29, 0, lit ? 0xc2ffff : 0xfff9bc, 6)
+      })
+    })
+    const banner = lit ? 0x04bf99 : 0xff832b
+    b.box(x, 1.43, -0.17, 0.78, 1.12, 0.095, banner)
+    b.box(x, 1.95, -0.17, 0.95, 0.096, 0.141, 0xffda66)
+    for (const d of [-1, 1]) {
+      b.tri([x, 0.88, -0.22], [x + d * 0.39, 0.88, -0.22], [x + d * 0.39, 0.58, -0.22], banner, [0, 0, -1])
+    }
+    b.mat(2, () => {
+      for (let j = 0; j < 10; j++) {
+        const p = i => [x + sin(i * PI / 5) * (i % 2 ? 0.143 : 0.31),
+          1.435 + cos(i * PI / 5) * (i % 2 ? 0.143 : 0.31), -0.23]
+        b.tri([x, 1.435, -0.23], p(j), p(j + 1), 0xfff7cb, [0, 0, -1])
+      }
+    })
+  }
+  for (let i = -5; i <= 5; i++) {
+    b.box(i * 0.43, 0.017, 0, 0.303, 0.027, 0.135, lit ? 0x3cffe1 : 0xfffcdf)
+  }
+}
+function steps(b, l) {
+  for (const side of [-1, 1]) {
+    const x = l.x + side * 0.46, z = l.z - l.rz - 0.081
+    const y = ground(l.x, l.z) - l.h * 0.58
+    for (const s of [-1, 1]) {
+      b.mat(2, () => b.quad([x, y + 0.14, z], [x + s * 0.29, y - 0.052, z - 0.04],
+        [x + s * 0.29, y - 0.195, z - 0.04], [x, y - 0.015, z], 0xffea88, [0, 0, -1]))
+    }
+  }
+}
+function crossingsScene(group) {
+  for (const c of crossings) {
+    if (c.kind === 'gap' || c.kind === 'bridge') group(b => bridge(b, c), c.x, c.from + 3, 6)
+    if (c.kind !== 'bridge') group(b => dock(b, c), trail(c.from), c.from + 3, 10)
+  }
+  for (const l of ledges.slice(0, 2)) group(b => {
+    steps(b, l)
+    const x = l.x - 0.55, z = l.z - l.rz - 0.93
+    arrows(b, x, ground(x, z) + 0.032, z, 0.89, 0.32)
+  }, l.x, l.z, 6)
+}
+module.exports = { arrows, crossingsScene, raft, slab, waypoint }
+
+},
 './camera': function(module, require) {
 'use strict'
 
-const { ground, bounds, mix, clamp, smooth } = require('./island')
+const { ground, mix, clamp, smooth } = require('./island')
 const { dot } = require('./mesh')
 const { sin, cos, exp, tan, PI, max } = Math
 
-function newCamera() {
-  return { x: 0, z: 0, y: ground(0, 0), yaw: 0, tilt: 0, rise: 0, pull: 0, flight: 0, wings: 0, snap: false }
+function newCamera(p = { x: 0, z: 0, y: ground(0, 0) }) {
+  return { x: p.x, z: p.z, y: p.y, yaw: 0, tilt: 0, rise: 0, pull: 0, flight: 0, wings: 0, snap: false }
 }
-function follow(cam, w, dt, aspect) {
+function follow(cam, w, dt, aspect, ui) {
   const p = w.player
+  const { ground, bounds } = w.map
   // When the hatchling opens its wings on a phone, frame both characters.
   // Return smoothly to the rider once they mount or walk away.
-  const flyer = !p.riding && w.flyer
+  const flyer = !w.preview && !p.riding && w.flyer
   const proximity = flyer ? smooth(3.62, 2.42, Math.hypot(p.x - flyer.x, p.z - flyer.z)) : 0
-  const pair = proximity * smooth(0.91, 0.58, aspect)
+  const pair = proximity * (w.road ? max(0.74, smooth(0.91, 0.58, aspect)) : smooth(0.91, 0.58, aspect))
   const greeting = pair ? pair * smooth(0.04, 0.64, flyer.hatch) : 0
   const weight = 0.44 * pair + 0.37 * greeting
   cam.x = mix(cam.x, weight ? mix(p.x, flyer.x, weight) : p.x, 1 - exp(-dt * 12))
@@ -409,16 +614,35 @@ function follow(cam, w, dt, aspect) {
   const a = cam.yaw, s = sin(a), c = cos(a)
   const narrow = clamp(1.56 - aspect, 0, 0.9)
   const room = cam.wings * clamp(0.83 / aspect - 1, 0, 1.35)
-  const distance = 5.32 + cam.pull * 1.14 + narrow * 1.37 + room * 4.38 + cam.flight * 0.46
-  const pitch = 0.271 + cam.tilt + cam.flight * 0.11
-  const height = 3.09 + cam.pull * 0.89 + narrow * 0.68 + cam.tilt * distance +
-    room * 1.66 + cam.flight * 0.52
+  const portrait = aspect < 0.86
+  // On the longer route look down into channels before the near edge
+  // reaches the player's feet. This also keeps both landings in view.
+  let overlook = 0
+  if (w.road) {
+    for (const c of w.map.crossings) {
+      const approach = smooth(c.from - 8, c.from - 1.8, cam.z)
+      const exit = smooth(c.to + 5.8, c.to + 0.6, cam.z)
+      overlook = max(overlook, approach * exit)
+    }
+    overlook *= 1 - cam.flight
+  }
+  const liftTrail = w.road ? (1 - cam.flight) * 0.41 + 1.91 * overlook : 0
+  const showcase = w.preview && portrait && ui
+  const top = showcase ? (ui.top + 86 * ui.menuScale) / ui.h : 0
+  const bottom = showcase ? (ui.first.y - 67 * ui.menuScale) / ui.h : 1
+  const distance = w.preview ? (portrait ? max(2.9 / aspect, 2.8 / (bottom - top) - 0.1) :
+    max(4.16, 7.45 / aspect)) :
+    5.32 + cam.pull * 1.14 + narrow * 1.37 + room * 4.38 + cam.flight * 0.46 + 0.52 * overlook
+  const pitch = w.preview ? 0.107 : 0.271 + cam.tilt + cam.flight * 0.11 +
+    liftTrail * 0.115 + (w.road && portrait ? 0.055 : 0)
+  const height = w.preview ? 1.79 : 3.09 + cam.pull * 0.89 + narrow * 0.68 + cam.tilt * distance +
+    room * 1.66 + cam.flight * 0.52 + liftTrail
   const eyeX = cam.x - s * distance, eyeZ = cam.z - c * distance
   let lift = 0
   for (let k = 0.25; k < 1.02; k += 0.12) {
     const x = cam.x - s * distance * k, z = cam.z - c * distance * k
     const b = bounds(z)
-    if (x > b[0] && x < b[1] && z > -8 && z < 86) {
+    if (x > b[0] && x < b[1] && z > -8 && z < (w.road ? 166 : 86)) {
       const safe = (ground(x, z) + 0.47 - cam.y - 0.85 * (1 - k)) / k
       lift = max(lift, safe - height)
     }
@@ -435,6 +659,17 @@ function follow(cam, w, dt, aspect) {
   for (let i = 0; i < 3; i++) view.push(fx * right[i], fy * up[i], za * dir[i], dir[i])
   const d = -dot(eye, dir)
   view.push(-fx * dot(eye, right), -fy * dot(eye, up), za * d + zb, d)
+  if (w.preview) {
+    // An off-axis frustum keeps the characters upright even at the left of
+    // a wide screen. Shift the ocean ray by the same amount as the view.
+    const dx = portrait ? 0 : -0.452
+    const dy = showcase ? 1 - 2 * bottom - view[13] / view[15] : -0.04
+    for (let i = 0; i < 16; i += 4) {
+      view[i] += dx * view[i + 3]
+      view[i + 1] += dy * view[i + 3]
+    }
+    for (let i = 0; i < 3; i++) dir[i] -= dx * right[i] / fx + dy * up[i] / fy
+  }
   return { eye, right, up, dir, fx, fy, view, yaw: a, pitch: look,
     focus: [cam.x + s * 3, cam.y, cam.z + c * 3], player: p, wings: cam.wings }
 }
@@ -445,21 +680,30 @@ function project(camera, x, y, z) {
   const v = m[1] * x + m[5] * y + m[9] * z + m[13]
   return { x: 0.5 + 0.5 * u / max(0.001, depth), y: 0.5 - 0.5 * v / max(0.001, depth), depth }
 }
-module.exports = { newCamera, follow, project }
+// Omit tall foreground props only while they would cover the rider.
+function inFrontOfRider(camera, x, z, radius, behind = 0.6) {
+  const dx = x - camera.player.x, dz = z - camera.player.z
+  const right = camera.right
+  return dz * right[0] - dx * right[2] < -behind && Math.abs(dx * right[0] + dz * right[2]) < radius
+}
+module.exports = { newCamera, follow, project, inFrontOfRider }
 
 },
 './cast': function(module, require) {
 'use strict'
 
 const { sin, cos, PI, abs, max, min } = Math
-const { TAU, clamp, ground, smooth, mix } = require('./island')
+const { TAU, clamp, smooth, mix } = require('./island')
+const { supported } = require('./crossings')
 const { angle } = require('./world')
 const { pose, combine, mesh, point } = require('./mesh')
 const models = { ...require('./models'), ...require('./starwing') }
-const { project } = require('./camera')
+const lantern = require('./lantern')
+const { project, inFrontOfRider } = require('./camera')
 
 function createCast(renderer) {
   const shapes = {}
+  let ground, world
   for (const key of Object.keys(models)) {
     shapes[key] = renderer.upload(mesh(b => {
       b.detail = key === 'heroHead' ? 0.87 : 0.81
@@ -496,7 +740,7 @@ function createCast(renderer) {
     const poseY = rise + breathe
     const tint = p.invulnerable > 0 ? 0.46 * max(0, sin(t * 21)) : 0
     const limb = (name, m) => part(root, name, m, tint)
-    const pitch = 0.12 * run + (p.hit ? -0.26 : 0)
+    const pitch = (p.sprinting ? 0.23 : 0.12) * run + (p.hit ? -0.26 : 0)
     limb('heroBody', pose(0, 0.612 + poseY, 0, 0, pitch, -0.096 * gait))
     for (const s of [-1, 1]) {
       const thigh = air ? -s * 0.56 : -s * gait * 0.79
@@ -513,8 +757,14 @@ function createCast(renderer) {
       0.02 + 0.054 * run, glance, ready ? -0.165 : pitch * 0.68, (ready ? -0.08 + 0.039 * sin(2 * t) : 0) - gait * 0.071))
     limb('scarf', pose(0.249, 0.875 + poseY, -0.215, 0.32 + run * 0.68, 0, 0.25 * sin(t * 5) + run * 0.37))
     limb('tail', pose(0.025, 0.437 + poseY, -0.121, 0.092 + 0.27 * sin(t * 2.87), 0.07 + sin(t * 4.27) * 0.132 + gait * 0.087, 0, riding ? 0.72 : 1))
+    if (w.road && w.armed && !riding) {
+      const reach = 1.28 * spin
+      limb('sunring', pose(0.066 + reach, 0.64 + poseY, -0.352 + 0.297 * spin, 0,
+        0.17 + spin * 1.4, 0.26 + spin * 4.32, 0.346 + 0.27 * spin))
+    }
   }
   function soft(name, obj, r) {
+    if (world.road && !supported(world, obj.x, obj.z)) return
     const floor = ground(obj.x, obj.z)
     const h = (x, z) => clamp(ground(x, z) - floor, -0.06, 0.06) * 5
     const m = pose(obj.x, floor + 0.023, obj.z, 0, -h(obj.x, obj.z + 0.2), h(obj.x + 0.2, obj.z), r)
@@ -567,10 +817,10 @@ function createCast(renderer) {
       pos.y += (w.starEgg.y - from.y) * k + 0.78 * sin(PI * exit) * weight
     }
     const height = max(0, pos.y - ground(pos.x, pos.z))
-    const air = ridden ? smooth(0, 0.89, height) : 0
+    const air = w.preview ? 1 : ridden ? smooth(0, 0.89, height) : 0
     const greet = smooth(0.09, 0.55, age) * smooth(1.5, 0.92, age)
     const spread = max(air, greet)
-    const size = ridden ? 1 : 0.23 + 0.77 * smooth(0, 0.32, age) + sin(age * 9) * 0.1 * greet
+    const size = w.preview ? 0.87 : ridden ? 1 : 0.23 + 0.77 * smooth(0, 0.32, age) + sin(age * 9) * 0.1 * greet
     const run = ridden ? p.run : 0, stride = run * sin(p.stride)
     const flightTime = t - d.liftOff, beat = 10.5 * flightTime - 0.47
     // A full power stroke on takeoff, with glides between beats at speed.
@@ -616,7 +866,25 @@ function createCast(renderer) {
     return p.mount > 0 ? pose(p.x, p.y + bob, p.z, p.yaw) : root
   }
 
-  function enemy(e, t, near) {
+  function ray(e, t, root, camera, near) {
+    const high = e.type === 4, warn = e.mode === 'warn', rush = e.mode === 'rush'
+    const flash = e.hurt ? 0.68 : warn ? 0.18 + 0.14 * sin(32 * t) : 0
+    const center = combine(root, pose(0, 0.616, 0, 0, rush ? 0.19 : -0.07, 0.104 * sin(e.phase + t * 3)))
+    part(center, high ? 'highRay' : 'lowRay', pose(), flash, near)
+    for (const s of [-1, 1]) {
+      const hinge = pose(0.488 * s, 0.108, 0)
+      hinge[0] = s
+      const bend = rush ? -0.38 : 0.44 * sin(t * (warn ? 17 : 6.5) + e.phase)
+      part(combine(center, hinge), high ? 'highFin' : 'lowFin', pose(0, 0, 0, rush ? 0.83 : 0.157, 0, bend), flash, near)
+      if (rush) part(center, 'streak', pose(s * 0.75, 0.04, -0.33, 0, 0, 0, 2.3), 0, false)
+    }
+    if (warn) {
+      const y = e.y + e.lift
+      submit(shapes.warning, pose(e.x, y + 0.59, e.z, camera.yaw, -camera.pitch, t * 2.6, 1.03 + 0.41 * e.timer), false)
+      submit(shapes.alert, pose(e.x, y + 2.39 + 0.09 * sin(16 * t), e.z, camera.yaw + PI, camera.pitch, 0, 1.4), false)
+    }
+  }
+  function enemy(e, t, near, camera) {
     const pos = e.hp ? 1 : e.death / 0.28
     const rise = e.hp ? 0 : sin(PI * pos) * 0.68
     const root = pose(e.x, e.y + e.lift + rise, e.z, e.yaw, 0, 2.1 * (1 - pos), pos)
@@ -631,6 +899,8 @@ function createCast(renderer) {
       for (const s of [-1, 1]) {
         draw('claw', pose(0.53 * s, 0.49 + 0.077 * cos(t * 5 + s), 0.325, 0, 0, -s * 0.4))
       }
+    } else if (e.lane) {
+      ray(e, t, root, camera, near)
     } else {
       draw('flier', pose(0, 0.528, 0, 0, 0.12, gait * 0.16))
       for (const s of [-1, 1]) draw('wing', pose(s * 0.26, 0.736, 0, s > 0 ? 0 : PI, 0, 0.29 + 0.66 * sin(t * 24)))
@@ -650,12 +920,35 @@ function createCast(renderer) {
   const particles = [0xfff4e2, 0xffc933, 0x22e4de, 0xfb6f5a, 0xb092ff, 0xff8bbe].map(color =>
     renderer.upload(mesh(b => b.mat(2, () => b.ell(0, 0, 0, 1, 1.42, 0.74, color, 5, 3, true)))))
   return (camera, w) => {
+    world = w
+    ground = w.map.ground
     const t = w.t, p = w.player
     const visible = (o, far = 34) => {
       const a = project(camera, o.x, o.y + 0.63, o.z)
       return a.depth > 0.84 && a.depth < far && a.x > -0.28 && a.x < 1.28
     }
-    for (const e of [w.egg, w.starEgg]) {
+    if (w.road) {
+      if (!shapes.sunring) for (const key of Object.keys(lantern)) {
+        shapes[key] = renderer.upload(mesh(b => { b.detail = 0.84; lantern[key](b) }))
+      }
+      const at = w.weapon
+      if (!w.armed && visible(at)) {
+        const y = at.y + 1.24 + 0.13 * sin(3.6 * t)
+        submit(shapes.sunring, pose(at.x, y, at.z, camera.yaw + 0.44 * sin(t * 2),
+          -0.18, t * 1.46, 1.02), true, 0.082 * (1 + sin(4 * t)))
+        soft('glow', at, 1.54)
+        stars(camera, at, y - at.y, 1.13, t, 12)
+      }
+      if (p.sprinting && p.run > 0.64) {
+        const root = pose(p.x, p.y + 0.39, p.z, p.yaw)
+        for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
+          const age = (t * 3.1 + i / 3 + s * 0.174) % 1
+          part(root, 'streak', pose(s * ((p.riding ? 0.68 : 0.43) + 0.21 * age),
+            0.28 * i - 0.17, -0.19 - age * 0.36, 0, 0, 0, 0.84 * sin(PI * age)), 0, false)
+        }
+      }
+    }
+    for (const e of w.preview ? [] : [w.egg, w.starEgg]) {
       if (!visible(e)) continue
       submit(shapes.nest, pose(e.x, e.y, e.z), true)
       if (!e.broken) {
@@ -677,7 +970,8 @@ function createCast(renderer) {
       }
     }
     for (const e of w.enemies) {
-      if ((e.hp > 0 || e.death > 0) && visible(e)) enemy(e, t, abs(e.z - p.z) < 9)
+      if (e.lane && inFrontOfRider(camera, e.x, e.z, 2.45, 1.8)) continue
+      if ((e.hp > 0 || e.death > 0) && visible(e)) enemy(e, t, abs(e.z - p.z) < 9, camera)
     }
     if (w.dino && visible(w.dino)) dinosaur(w, t)
     const saddle = w.flyer && visible(w.flyer) ? starwing(w, t, camera) : null
@@ -703,6 +997,192 @@ function createCast(renderer) {
   }
 }
 module.exports = { createCast }
+
+},
+'./challenge': function(module, require) {
+'use strict'
+
+const { clamp } = require('./island')
+const { rules, weapon, checkpoints, ground, base, trail } = require('./ultimate')
+const { newRoad, fixedShore, channel, slabAt } = require('./crossings')
+const { abs, sin, cos, hypot, min, max, atan2 } = Math
+
+function place(w, point) {
+  const p = w.player
+  Object.assign(p, { x: point.x, y: point.y, z: point.z, vx: 0, vy: 0, vz: 0, yaw: 0,
+    grounded: true, grace: 0.1, jumpBuffer: 0, attackBuffer: 0, attack: 0,
+    flightTarget: null, bank: 0, hit: 0, mount: 0, shieldLanding: false, invulnerable: 1.85 })
+  if (p.riding) Object.assign(w[p.mountKind], { x: p.x, y: p.y, z: p.z, yaw: 0 })
+}
+function startChallenge(w, checkpoint) {
+  const p = w.player
+  w.tick = 0
+  w.road = newRoad()
+  w.armed = false
+  w.weapon = { ...weapon, y: ground(weapon.x, weapon.z) }
+  w.lastSafe = { x: p.x, z: p.z, y: p.y }
+  w.rescueHeading = null
+  w.stats.falls = 0
+  w.checkpoint = checkpoint || null
+  for (const e of w.enemies) {
+    if (e.type < 3) continue
+    e.lane = e.type === 4 ? 3.5 : 1.06
+    e.lift = e.lane
+    e.hp = 5
+    e.mode = 'patrol'
+    e.timer = 0
+  }
+  if (!checkpoint) return
+  // No persistent save data. Retry restores only the last reached marker in
+  // this run. An absorbed hit and a spent fruit cannot be claimed twice.
+  w.armed = checkpoint.armed
+  w.egg.broken = checkpoint.spotted
+  w.starEgg.broken = checkpoint.star
+  w.dino = checkpoint.dino && { ...checkpoint.dino }
+  w.flyer = checkpoint.flyer && { ...checkpoint.flyer }
+  w.fruits = checkpoint.fruits.map(f => ({ ...f }))
+  w.enemies.forEach((e, i) => { if (checkpoint.defeated[i]) e.hp = 0 })
+  w.stats = { ...checkpoint.stats }
+  w.elapsed = checkpoint.elapsed
+  p.mountKind = checkpoint.riding
+  w.lastSafe = checkpoints[checkpoint.index]
+  place(w, w.lastSafe)
+}
+function marker(w, index) {
+  const { player: p } = w
+  // Only store stable data, never a live reference to a mutable actor.
+  const parked = d => d && { x: d.x, y: d.y, z: d.z, yaw: d.yaw, hatch: 0, park: 0, liftOff: 0 }
+  return {
+    index, elapsed: w.elapsed, armed: w.armed, spotted: w.egg.broken, star: w.starEgg.broken,
+    stats: { ...w.stats }, riding: p.mountKind, dino: parked(w.dino), flyer: parked(w.flyer),
+    defeated: w.enemies.map(e => e.hp <= 0), fruits: w.fruits.map(f => ({ ...f, rise: 0 }))
+  }
+}
+function checkProgress(w, cmd, notify, burst) {
+  const p = w.player, floor = ground(p.x, p.z)
+  if (p.y < max(-0.96, floor - 2.45)) {
+    const shield = p.shieldLanding
+    place(w, w.lastSafe)
+    // A held stick should not immediately walk the player off the same lip.
+    if (cmd.x || cmd.z) w.rescueHeading = atan2(cmd.x || 0, cmd.z || 0)
+    if (!shield) {
+      p.stamina = max(1, p.stamina - rules.fall)
+      w.flash = 0.21
+    }
+    w.stats.falls++
+    notify(w, shield ? '星穗龙挡下一击，已回到岸上' : '回到安全点，体力 −' + rules.fall, 1.48)
+    burst(w, p, 0.23, [0x47dbff, 0xeeffff], 14)
+    w.sounds.push('rescue')
+    return
+  }
+  if (p.grounded && fixedShore(p.z) && p.invulnerable <= 0 &&
+      !w.road.vents.some(v => hypot(p.x - v.x, p.z - v.z) < 1.35) &&
+      !w.road.rollers.some(b => abs(p.z - b.z) < 1.56) &&
+      !w.enemies.some(e => e.hp && hypot(p.x - e.x, p.z - e.z) < 1.85)) {
+    w.lastSafe = { x: p.x, z: p.z, y: floor }
+  }
+  if (p.stamina <= 0) return
+  const index = w.checkpoint ? w.checkpoint.index + 1 : 0
+  const next = checkpoints[index]
+  if (next && p.z >= next.z) {
+    w.checkpoint = marker(w, index)
+    w.lastSafe = next
+    notify(w, '进度点 ' + (index + 1) + ' / ' + checkpoints.length + '　已点亮', 1.26)
+    burst(w, p, 0.5, [0x32edc5, 0xffdf47, 0xfffedd], 21)
+    w.sounds.push('checkpoint')
+  }
+}
+function pickup(w, notify, burst) {
+  const p = w.player, at = w.weapon
+  if (w.armed || hypot(p.x - at.x, p.z - at.z) > 1.24 || p.y < at.y - 0.1 || p.y > at.y + 1.52) return
+  w.armed = true
+  p.attackBuffer = 0
+  notify(w, '捡到武器了！可以回旋攻击', 2.18, '捡到武器了！按 J 回旋攻击')
+  burst(w, at, 1.08, [0xffc933, 0x22e4de, 0xfff8da], 32, 1.36)
+  w.sounds.push('weapon')
+}
+
+// A lantern ray signals first and commits to one horizontal line. It cannot
+// change height or steer after launching. Switching lanes beats the rush.
+function moveRay(w, e, dt, hurt) {
+  const p = w.player, t = w.tick / 60
+  const dx = p.x - e.x, dz = p.z - e.z, distance = hypot(dx, dz)
+  const height = p.y - base(p.x, p.z)
+  e.timer = max(0, e.timer - dt)
+  const move = (x, z, speed) => {
+    const r = max(0.001, hypot(x, z)), stride = min(r, speed * dt)
+    e.x += x / r * stride
+    e.z += z / r * stride
+    e.stride += stride
+  }
+  if (e.mode === 'patrol') {
+    move(e.home.x + sin(t * 1.49 + e.phase) * e.span - e.x,
+      e.home.z + cos(t * 1.51 + e.phase) * 0.54 - e.z, rules.patrol)
+    e.yaw = atan2(dx, dz)
+    if (p.flightTarget > 0 && distance <= rules.airReach && abs(height - e.lane) <= 1.08) {
+      e.mode = 'warn'
+      e.timer = rules.windup
+      w.sounds.push('ray')
+    }
+  } else if (e.mode === 'warn') {
+    e.yaw = atan2(dx, dz)
+    if (!e.timer) {
+      e.mode = 'rush'
+      e.timer = clamp((distance + 2.2) / rules.rush, 0.42, 1.13)
+      w.sounds.push('rush')
+    }
+  } else if (e.mode === 'rush') {
+    e.x += sin(e.yaw) * rules.rush * dt
+    e.z += cos(e.yaw) * rules.rush * dt
+    if (!e.timer) e.mode = 'return'
+  } else {
+    const x = e.home.x - e.x, z = e.home.z - e.z
+    e.yaw = atan2(x, z)
+    move(x, z, rules.recovery)
+    if (hypot(x, z) < 0.15) e.mode = 'patrol'
+  }
+  e.y = base(e.x, e.z)
+  e.lift = e.lane + 0.12 * sin(4.8 * t + e.phase)
+  if (abs(height - e.lift) < 0.96 && hypot(p.x - e.x, p.z - e.z) < (p.riding ? 1.32 : 0.91)) {
+    hurt(w, e)
+    e.mode = 'return'
+  }
+}
+function rayWarning(w) {
+  const p = w.player
+  if (!p.flightTarget) return null
+  return w.enemies.find(e => e.hp && abs(p.flightTarget - e.lane) < 0.2 &&
+    (e.mode === 'warn' || e.mode === 'rush' && (p.x - e.x) * sin(e.yaw) + (p.z - e.z) * cos(e.yaw) > 0))
+}
+function roadHint(w, keys) {
+  const p = w.player, z = p.z
+  if (p.flightTarget > 0) return ''
+  const c = channel(z)
+  if (c && c.kind === 'crumble') {
+    const tile = slabAt(w, z)
+    if (tile.down && p.y < tile.y - 0.1) return '脚下的石板塌了！'
+    if (!tile.down && tile.since !== null) return '地面开裂了，快往前跑！'
+  }
+  if (p.grounded && !c && w.road.slabs.some(b => b.down && b.from > z && b.from - z < 4.6)) {
+    return '前方石板已塌，等它复原再走'
+  }
+  if (!w.armed && z > 19) return '错过了武器，回到开头右侧的金环高台'
+  if (!w.armed && z > 7) return '沿右边的水果走，跳上高台拿金环'
+  if (!w.armed) return keys ? '空手出发　按住 Shift 加速，去右边高台' : '空手出发　按住「加速跑」，去右边高台'
+  if (z > 27 && z < 34.6 || z > 121.5 && z < 129.6) return '裂石会塌，沿石板一口气跑过去'
+  if (z > 45.3 && z < 52.1) return keys ? '左桥可绕行，直走按住 Shift 再跳' : '左桥可绕行，直走从「加速跑」滑到「跳跃」'
+  if (z > 90.8 && z < 104) return p.grounded && c
+    ? '站稳，等平台靠近对岸再跳' : '等蓝色平台靠近，向前跳上去'
+  if (z > 75 && z < 82.4 && !w.egg.broken) return '左边花丛旁有花冠龙的斑点蛋'
+  if (z > 108.1 && z < 119.2 && !w.starEgg.broken) return '右侧高台有紫蛋，跳上去找星穗龙'
+  if (z > 153.4) return '靠近红旗就能通关'
+  if (w.road.vents.some(v => v.z > z - 0.35 && v.z < z + 4.85)) return '喷口冒烟后会喷火，看准空隙通过'
+  if (w.road.rollers.some(b => b.z > z - 0.35 && b.z < z + 5.1)) return '滚石沿刻线来回滚动，等它过去'
+  if (z > 64.8 && z < 74 || z > 139.2 && z < 145) return '窄桥两侧会掉下去，靠中间走'
+  if (abs(p.x - trail(z)) > 4.9) return '跟着水果回到小路'
+  return ''
+}
+module.exports = { startChallenge, pickup, checkProgress, moveRay, roadHint, rayWarning }
 
 },
 './controls': function(module, require) {
@@ -732,6 +1212,11 @@ function layout(view) {
   }
   const circle = (x, y, radius) => ({ x, y, r: radius })
   const panel = { x: w / 2, y: h / 2, w: 344, h: 247 }
+  const menuScale = min((r - l) * (portrait ? 0.96 : 0.46) / 306,
+    (bottom - top) / (portrait ? 472 : 294), portrait ? 1.32 : 1.65)
+  const mx = portrait ? center : center + (r - l) * 0.225
+  const my = portrait ? bottom - 103 * menuScale : (top + bottom) / 2 + 44 * menuScale
+  const sign = offset => ({ x: mx, y: my + offset * menuScale, w: 293 * menuScale, h: 79 * menuScale })
   return {
     w, h, k, l, r, top, bottom, center, portrait, compact, tight, fruitBelow, panel,
     pause: circle(px, py, 19), sound: circle(px - 48, py, 19),
@@ -740,6 +1225,9 @@ function layout(view) {
     attack: circle(r - 129, bottom - 43, 42),
     jump: circle(r - 40, bottom - 63, 38),
     ride: circle(r - 109, bottom - 127, 31),
+    sprint: portrait ? circle(r - 36, bottom - 149, 33) : circle(r - 38, bottom - 151, 35),
+    menuScale, first: sign(-48), ultimate: sign(48),
+    levels: { x: l + 51, y: top + 24, w: 101, h: 42 },
     resume: { x: w / 2 + 65, y: h / 2 + 79, w: 143, h: 45 },
     restart: { x: w / 2 - 82, y: h / 2 + 79, w: 109, h: 45 },
     retry: { x: w / 2, y: h / 2 + 79, w: 189, h: 46 }
@@ -755,7 +1243,7 @@ const bindings = {
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
   KeyJ: 'attack', Space: 'jump', KeyE: 'ride', KeyC: 'center',
   KeyQ: 'turnLeft', KeyR: 'turnRight', KeyM: 'sound', Escape: 'pause',
-  KeyP: 'pause', Enter: 'enter'
+  KeyP: 'pause', Enter: 'enter', ShiftLeft: 'sprint', ShiftRight: 'sprint'
 }
 function controls(game) {
   const fingers = new Map(), keys = new Set()
@@ -771,6 +1259,7 @@ function controls(game) {
   }
   function action(a) {
     if (a === 'sound') game.audio.toggle()
+    else if (a === 'levels') game.menu()
     else if (a === 'retry' || a === 'restart') game.restart()
     else if (a === 'resume' || a === 'pause') game.pause()
     else if (a === 'center') game.cam.snap = true
@@ -782,8 +1271,22 @@ function controls(game) {
     return false
   }
   function key(code, down) {
+    if (game.selecting && down && code !== 'KeyM') {
+      if (code === 'Digit1' || code === 'Numpad1') game.choose('first')
+      else if (code === 'Digit2' || code === 'Numpad2') game.choose('ultimate')
+      else if (code === 'Enter' || code === 'Space') game.choose(game.focus || 'first')
+      else if (['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
+        game.focus = game.focus === 'first' ? 'ultimate' : 'first'
+      } else return false
+      game.audio.start()
+      return true
+    }
+    if (code === 'Backspace' && down && game.world.road && (game.paused || game.ended())) {
+      action('levels')
+      return true
+    }
     const a = bindings[code]
-    if (!a) return false
+    if (!a || (a === 'sprint' && !game.world.road)) return false
     if (!down) {
       keys.delete(code)
       return true
@@ -801,8 +1304,15 @@ function controls(game) {
     const ui = game.layout, x = clientX / ui.k, y = clientY / ui.k
     if (type === 'down') {
       game.audio.start()
+      if (game.selecting) {
+        for (const level of ['first', 'ultimate']) {
+          if (contains(ui[level], x, y, 2)) return game.choose(level)
+        }
+        return
+      }
       if (game.paused || game.ended()) {
         const options = game.paused ? ['resume', 'restart', 'sound'] : ['retry']
+        if (game.world.road) options.push('levels')
         for (const opt of options) if (contains(ui[opt], x, y, 4)) {
           if (!game.ended() || game.world.endTime >= 0.31) action(opt)
           return
@@ -813,7 +1323,8 @@ function controls(game) {
       if (contains(ui.sound, x, y, 5)) return action('sound')
       if (contains(ui.target, x, y, 3)) return action('center')
       let best = 1.23, button = ''
-      for (const a of ['jump', 'attack', 'ride']) {
+      const actions = game.world.road ? ['jump', 'attack', 'ride', 'sprint'] : ['jump', 'attack', 'ride']
+      for (const a of actions) {
         const b = ui[a], score = hypot(x - b.x, y - b.y) / b.r
         if (score < best) { button = a; best = score }
       }
@@ -846,6 +1357,14 @@ function controls(game) {
       const amount = clamp((distance - 4.5) / 31, 0, 1) / max(distance, 0.1)
       pad.x = dx * amount
       pad.y = dy * amount
+    } else if (start.key === 'sprint') {
+      // Keep running with the same thumb. Only crossing back into the
+      // sprint circle arms another jump, so small movements cannot repeat it.
+      if (contains(game.layout.sprint, x, y)) start.jumped = false
+      if (!start.jumped && game.world.player.mountKind !== 'flyer' && contains(game.layout.jump, x, y)) {
+        start.jumped = true
+        action('jump')
+      }
     } else if (id === orbit) {
       game.cam.snap = false
       game.cam.yaw += dx * 0.0082
@@ -873,15 +1392,18 @@ function controls(game) {
       z: -input.x * sin(a) - input.y * cos(a),
       jump: edges.jump, attack: edges.attack || pressed('attack'), ride: edges.ride
     }
+    if (game.world.road) cmd.sprint = pressed('sprint')
     edges = {}
     return cmd
   }
   function display() {
     const dir = direction(), d = max(1, hypot(dir.x, dir.y))
     const origin = fingers.get(stick) || game.layout.stick
+    let sliding = false
+    for (const finger of fingers.values()) if (finger.jumped) sliding = true
     return {
       x: Math.round(dir.x / d * 34), y: Math.round(dir.y / d * 34), ox: origin.x, oy: origin.y,
-      jump: pressed('jump'), attack: pressed('attack'), ride: pressed('ride')
+      jump: sliding || pressed('jump'), attack: pressed('attack'), ride: pressed('ride'), sprint: pressed('sprint')
     }
   }
   return { read, display, key, pointer, clear }
@@ -889,11 +1411,284 @@ function controls(game) {
 module.exports = { layout, contains, controls, bindings }
 
 },
+'./crossings': function(module, require) {
+'use strict'
+
+const { TAU } = require('./island')
+const { crossings, rollers, vents, ground } = require('./ultimate')
+const { abs, sin, cos } = Math
+const ferry = crossings.find(c => c.kind === 'ferry')
+
+const channel = z => crossings.find(c => z > c.from && z < c.to)
+function slabAt(w, z) {
+  return w.road.slabs.find(b => z >= b.from && z < b.to)
+}
+function onFerry(w, x, z) {
+  return abs(x - ferry.x) <= ferry.half && abs(z - w.road.ferryZ) <= ferry.length / 2
+}
+function supported(w, x, z) {
+  const c = channel(z)
+  if (!c) return true
+  if (abs(x - c.x) > c.half) return false
+  if (c.kind === 'crumble') return !slabAt(w, z).down
+  if (c.kind === 'ferry') return onFerry(w, x, z)
+  return true
+}
+function fixedShore(z, margin = 0.82) {
+  return !crossings.some(c => z > c.from - margin && z < c.to + margin)
+}
+
+function ferryPosition(seconds) {
+  return (ferry.from + ferry.to) / 2 - ferry.travel * cos(TAU * seconds / ferry.period)
+}
+function updateCycles(road, tick) {
+  const seconds = tick / 60
+  road.ferryZ = ferryPosition(seconds)
+  for (const b of road.rollers) {
+    const a = TAU * seconds / b.period + b.phase
+    b.x = b.center + b.travel * sin(a)
+    b.speed = TAU * b.travel / b.period * cos(a)
+    b.y = ground(b.x, b.z)
+  }
+  for (const v of road.vents) {
+    // Integer ticks make both ends of the active window unambiguous.
+    const t = (tick + Math.round(v.offset * 60)) % Math.round(v.period * 60)
+    const heat = Math.round(v.warn * 60), end = heat + Math.round(v.burn * 60)
+    v.smoke = t < heat
+    v.active = t >= heat && t < end
+    v.phase = t / 60
+  }
+}
+function newRoad() {
+  const slabs = []
+  for (const c of crossings) {
+    if (c.kind !== 'crumble') continue
+    const depth = (c.to - c.from) / c.count
+    for (let i = 0; i < c.count; ++i) {
+      const from = c.from + i * depth, to = c.from + (i + 1) * depth
+      slabs.push({ x: c.x, y: c.y, z: (from + to) / 2, from, to, half: c.half,
+        depth, since: null, down: false, age: 0 })
+    }
+  }
+  const road = { slabs, rollers: rollers.map(b => ({ ...b, center: b.x })),
+    vents: vents.map(v => ({ ...v, y: ground(v.x, v.z) })) }
+  updateCycles(road, 0)
+  return road
+}
+function advanceRoad(w) {
+  const p = w.player, road = w.road
+  const ridingDeck = p.grounded && onFerry(w, p.x, p.z)
+  const last = road.ferryZ
+  updateCycles(road, w.tick)
+  if (ridingDeck) p.z += road.ferryZ - last
+  for (const b of road.slabs) {
+    if (b.since === null) continue
+    const frames = w.tick - b.since
+    b.age = frames / 60
+    b.down = frames >= 60
+    if (frames === 60 && abs(b.z - p.z) < 9) w.sounds.push('crumble')
+    if (frames >= 240) {
+      b.down = false
+      b.since = null
+      b.age = 0
+    }
+  }
+}
+function checkRoad(w, hurt) {
+  const p = w.player, road = w.road
+  if (p.grounded) {
+    const b = slabAt(w, p.z)
+    if (b && b.since === null && abs(p.x - b.x) <= b.half) {
+      b.since = w.tick
+      w.sounds.push('crack')
+    }
+  }
+  for (const b of road.rollers) {
+    const dx = p.x - b.x, dz = p.z - b.z
+    const radius = b.radius + (p.riding ? 0.48 : 0.32)
+    const dy = Math.max(0, p.y - (b.y + b.radius))
+    if (dx * dx + dz * dz + dy * dy < radius * radius && p.y >= b.y - 0.28) hurt(w, b)
+  }
+  for (const v of road.vents) {
+    if (v.active && Math.hypot(p.x - v.x, p.z - v.z) < (p.riding ? 1.13 : 0.93) &&
+        p.y < v.y + 2.45 && p.y > v.y - 0.46) hurt(w, v)
+  }
+}
+module.exports = { newRoad, advanceRoad, checkRoad, channel, slabAt, onFerry, supported, fixedShore, ferry }
+
+},
+'./hazards': function(module, require) {
+'use strict'
+
+const { TAU, clamp } = require('./island')
+const { crossings, checkpoints, vents, rollers, ground } = require('./ultimate')
+const { ferry } = require('./crossings')
+const { pose, mesh, tint, up } = require('./mesh')
+const { inFrontOfRider } = require('./camera')
+const { raft, slab, waypoint, crossingsScene } = require('./bridges')
+const { sin, cos, PI, abs, min, max } = Math
+
+function track(b, r) {
+  const { x, z, travel } = r, y = ground(x, z)
+  for (const s of [-1, 1]) {
+    const clip = z + 0.47 * s
+    b.box(x, ground(x, clip) + 0.012, clip, 2 * travel, 0.033, 0.117, 0x73503a)
+    for (let k = -7; k <= 7; k++) {
+      b.box(x + k * 0.47, ground(x, clip) + 0.039, clip, 0.25, 0.025, 0.086, 0xffdd54)
+    }
+    for (const dx of [1.73, 2.13]) {
+      for (const sign of [-1, 1]) {
+        const x0 = x + s * dx
+        const corner = sign * 0.315 + z, h = ground(x0, corner) + 0.031
+        b.quad([x0, y + 0.026, z], [x0 - s * 0.21, h, corner], [x0 - s * 0.37, h, corner],
+          [x0 - s * 0.16, y + 0.026, z], 0xffb925, up)
+      }
+    }
+    const bumper = x + s * (travel + 0.83)
+    b.box(bumper, y + 0.25, z, 0.38, 0.77, 1.67, 0x4f4653)
+    for (let i = -2; i <= 2; i++) {
+      b.box(bumper, y + 0.395, z + i * 0.33, 0.407, 0.52, 0.17, 0xffae23)
+    }
+  }
+}
+function boulder(b) {
+  const point = (a, t, r) => [r * sin(a) * cos(t), r * sin(t), r * cos(a) * cos(t)]
+  const v = (i, j) => {
+    const angle = (i + 0.47 * (j % 2)) * TAU / 11
+    const r = 0.997 + 0.026 * sin(angle * 3 + j * 27.4) * sin(j * PI / 7)
+    return point(angle, PI * (j / 7 - 0.5), r)
+  }
+  const palette = [0x565467, 0x746f7d, 0x887781, 0x46495c, 0x695b6a, 0x645d6a, 0x504a5a]
+  for (let j = 0; j < 7; j++) for (let i = 0; i < 11; i++) {
+    const p = v(i, j), q = v(i + 1, j), a = v(i + 1, j + 1), z = v(i, j + 1)
+    const col = palette[(i * 3 + j * 11) % palette.length]
+    if (j) b.tri(p, q, z, col, q)
+    if (j < 6) b.tri(z, q, a, tint(col, 1.09), a)
+  }
+  // A seam of glowing ore makes the direction of rotation easy to read.
+  for (const i of [0, 3, 6, 9]) for (let j = 1; j < 6; ++j) {
+    const p = v(i, j), q = v(i, j + 1)
+    b.beam(p, q, 0.032, 0.013, 0x472b3b, 5)
+    b.mat(2, () => b.beam(p, q, 0.021, 0.031, 0xff8b25, 5))
+  }
+}
+function vent(b, v) {
+  const { x, z } = v, y = ground(x, z)
+  b.beam([x, y - 0.196, z], [x, y + 0.119, z], 0.874, 0.713, 0x393546, 12)
+  for (let i = 0; i < 10; i++) {
+    const a = i * TAU / 10
+    b.at(pose(x + 0.657 * sin(a), y + 0.087, z + 0.657 * cos(a), a), () => {
+      b.ell(0, 0, 0, 0.23, 0.175 + 0.035 * sin(i * 1.25), 0.219,
+        i % 2 ? 0x675566 : 0x8a6964, 6, 4, true)
+      b.mat(2, () => b.box(0, 0.113, -0.129, 0.122, 0.047, 0.138, 0xff8436))
+    })
+  }
+  b.mat(2, () => {
+    b.beam([x, y + 0.115, z], [x, y + 0.135, z], 0.507, 0.517, 0x9f3826, 12)
+    b.at(pose(x, y + 0.145, z, 0, PI / 2), () => b.ring(0, 0, 0, 0.409, 0.032, 0xff9233))
+  })
+}
+function flame(b) {
+  // Three ridged strips per tongue, with a hotter core toward the ground.
+  b.mat(2, () => {
+    for (let i = 0; i < 7; i++) {
+      const a = i * TAU / 7
+      const h = 1.47 + 0.72 * sin(7.38 * i) ** 2
+      b.at(pose(0.27 * sin(a), 0, 0.27 * cos(a), a), () => {
+        const p = [0, 0, 0], q = [-0.08, h * 0.38, 0.16], r = [0.16, h * 0.66, 0.08]
+        b.beam(p, q, 0.323, 0.298, 0xff6120, 7)
+        b.beam(q, r, 0.299, 0.128, 0xff8125, 7)
+        b.beam(r, [0.048, h, 0.27], 0.135, 0, 0xffaf23, 7)
+        b.beam([0, 0, 0.21], [0, h * 0.625, 0.48], 0.219, 0, 0xffe441, 8)
+      })
+    }
+    b.beam([0, 1.09, 0], [-0.16, 2.57, 0.11], 0.47, 0, 0xffab1d, 9)
+    b.beam([0, 0.92, 0], [0.11, 2.08, -0.17], 0.58, 0, 0xffe858, 9)
+  })
+}
+
+function createHazards(renderer, group) {
+  crossingsScene(group)
+  for (const v of vents) group(b => vent(b, v), v.x, v.z, 1.45, true, 31)
+  for (const r of rollers) group(b => track(b, r), r.x, r.z, 5, true, 27)
+  const store = build => renderer.upload(mesh(build))
+  const platform = store(b => raft(b, ferry)), rock = store(boulder)
+  const tiles = {}
+  for (const c of crossings) if (c.kind === 'crumble') {
+    tiles[c.half] = [false, true].map(cracked => store(b => slab(b, c, cracked)))
+  }
+  const markers = [false, true].map(lit => store(b => waypoint(b, lit)))
+  const smoke = store(b => {
+    b.ell(0, 0.1, 0, 0.88, 1.09, 1, 0x9091a2, 8, 5, true)
+    b.ell(-0.62, 0.28, -0.15, 0.65, 0.64, 0.73, 0xc1bbc0, 7, 4, true)
+  })
+  const fire = store(flame)
+  const ember = store(b => b.mat(2, () => b.ell(0, 0, 0, 0.68, 1.34, 0.68, 0xffe54b, 5, 3, true)))
+  const flare = store(b => b.mat(2, () => b.ell(0, 0, 0, 0.541, 0.089, 0.54, 0xff9722, 12, 5)))
+  const dust = store(b => b.ell(0, 0, 0, 0.87, 0.73, 0.63, 0xecc592, 6, 4, true))
+  const draw = renderer.submit
+  return (w, cam) => {
+    const p = w.player, road = w.road, t = w.tick / 60
+    const nearby = (o, range = 32) => abs(p.z - o.z) < range
+    if (abs(p.z - road.ferryZ) < 36) draw(platform, pose(ferry.x, ferry.y, road.ferryZ))
+    for (const b of road.slabs) {
+      if (!nearby(b) || b.age > 1.73) continue
+      const rattle = sin(b.age * 64) * b.age, drop = max(0, b.age - 1)
+      draw(tiles[b.half][+(b.since !== null)], pose(b.x + 0.09 * rattle,
+        b.y + 0.038 * rattle - 14 * drop * drop, b.z, 0, drop * 0.94, 0.084 * rattle + drop * 1.13),
+      true, 0.26 * max(0, rattle))
+    }
+    checkpoints.forEach((q, i) => {
+      if (!nearby(q, 44)) return
+      if (inFrontOfRider(cam, q.x - 2.68, q.z, 1.19) || inFrontOfRider(cam, q.x + 2.68, q.z, 1.19)) return
+      const on = w.checkpoint && w.checkpoint.index >= i
+      draw(markers[on ? 1 : 0], pose(q.x, q.y, q.z))
+    })
+    for (const b of road.rollers) {
+      if (!nearby(b) || inFrontOfRider(cam, b.x, b.z, 1.42, 1.37)) continue
+      draw(rock, pose(b.x, b.y + b.radius, b.z, 0, 0, (b.center - b.x) / b.radius, b.radius))
+      if (!nearby(b, 14)) continue
+      for (let i = 0; i < 4; i++) {
+        const age = (t * 3 + 0.25 * i) % 1
+        const x = b.x - age * b.speed * 0.3, z = b.z + sin(i * 4.11) * 0.32
+        draw(dust, pose(x, b.y + 0.074 + age * 0.28, z, t, 0, 0, 0.187 * sin(PI * age)), false)
+      }
+    }
+    for (const v of road.vents) {
+      if (!nearby(v) || !(v.smoke || v.active)) continue
+      if (inFrontOfRider(cam, v.x, v.z, 1.19, 1.1)) continue
+      const h = v.y + 0.134
+      if (v.smoke) {
+        draw(flare, pose(v.x, h, v.z), false, 0.17 * sin(18 * t))
+        for (let i = 0; i < 5; i++) {
+          const age = v.phase * 1.6 - i * 0.233
+          if (age < 0 || age > 1) continue
+          draw(smoke, pose(v.x + cos(i * 2.41) * 0.277, h + 0.27 + age * 1.4,
+            v.z + 0.18 * sin(i * 1.5), i + age, 0, 0, (0.21 + 0.17 * age) * min(1, (1 - age) * 4)), false)
+        }
+      } else {
+        const pulse = 0.952 + 0.041 * sin(20 * t) + 0.036 * sin(13.71 * t)
+        draw(fire, pose(v.x, h, v.z, t * 4.7, 0, 0, pulse), false)
+        for (let i = 0; i < 6; i++) {
+          const age = (t * 1.63 + 0.377 * i) % 1
+          draw(ember, pose(v.x + 0.785 * cos(i * 12.24 + t), h + 0.41 + age * 2.68,
+            v.z + 0.669 * sin(i * 3.31), i, 0, t + i, (1 - age) * 0.106), false)
+        }
+      }
+    }
+  }
+}
+
+module.exports = { createHazards }
+
+},
 './hud': function(module, require) {
 'use strict'
 
 const { art, white, navy } = require('./art')
-const { rideTarget, flightAction, hint, angle, goalPoint } = require('./world')
+const { rideTarget, flightAction, hint, angle } = require('./world')
+const { selection } = require('./menu')
+const { rayWarning } = require('./challenge')
 const { clamp } = require('./island')
 const { min, max, round, abs, PI, ceil, atan2, hypot } = Math
 
@@ -901,6 +1696,8 @@ const palettes = {
   attack: ['#ffc448', '#ff9030', '#fa5327', '#b93f1e', '#a73313'],
   jump: ['#64e3ff', '#24b9ff', '#2287ef', '#195acc', '#0b579c'],
   ride: ['#64f6ae', '#24d598', '#10b69c', '#077b7d', '#066956'],
+  sprint: ['#ffec63', '#ffbc17', '#fb861c', '#b56106', '#9e4605'],
+  locked: ['#afc0ca', '#82919e', '#596975', '#364954', '#314654'],
   water: ['#8df9fe', '#26d8ee', '#1488de', '#196dd5', '#08609b'],
   wind: ['#e1b7ff', '#aa77ff', '#8341e6', '#542ba9', '#492282']
 }
@@ -988,6 +1785,22 @@ function createHud(canvas) {
       icon()
     })
   }
+  function sprintIcon() {
+    for (const x of [-7, 5]) {
+      path([x - 6, -11, x + 1, -11, x + 9, 0, x + 1, 11, x - 6, 11, x + 2, 0], white, '#a9510d', 0.96)
+    }
+    for (let i = -1; i <= 1; ++i) path([-20, 5 * i, -11 - abs(i) * 3, 5 * i], null, white, 2.55)
+  }
+  function lockIcon() {
+    ctx.beginPath()
+    ctx.arc(0, -3, 8, PI, 2 * PI)
+    ctx.lineWidth = 4.2
+    ctx.strokeStyle = white
+    ctx.stroke()
+    box(-12.4, -4.48, 24.8, 17.4, 4, white)
+    circle(0, 2.04, 2.97, '#52697b')
+    path([0, 3, 0, 7.89], null, '#52697b', 3.2)
+  }
   function stick(base, pad) {
     local(pad.ox, pad.oy, base.r / 59, () => {
       circle(0, 2.3, 59.9, 'rgba(5,37,55,.24)')
@@ -1031,10 +1844,10 @@ function createHud(canvas) {
       if (pressed) circle(0, -3.73, 34.41, 'rgba(255,255,255,.15)')
     })
   }
-  function message(ui, str, ready, warning) {
+  function message(ui, str, ready, warning, challenge) {
     if (!str) return
     const x = ui.center
-    const y = ui.compact ? (ui.h < 775 ? ui.top + 138 : ui.bottom - 196) : ui.bottom - 13.35
+    const y = ui.compact ? (ui.h < 775 ? ui.top + 138 : ui.bottom - (challenge ? 218 : 196)) : ui.bottom - 13.35
     const size = ready ? 12.14 : 13
     ctx.font = '800 ' + size + 'px "Trebuchet MS","PingFang SC","Noto Sans CJK SC", sans-serif'
     const width = ctx.measureText(str).width + (ready ? 49 : 36)
@@ -1061,6 +1874,11 @@ function createHud(canvas) {
     const paused = game.paused, won = w.phase === 'won'
     ctx.fillStyle = 'rgba(4,36,51,.49)'
     ctx.fillRect(0, 0, ui.w, ui.h)
+    if (w.road) local(ui.levels.x, ui.levels.y, 1, () => {
+      box(-49, -19, 98, 38, 19, 'rgba(11,49,76,.83)', '#fffde3', 1.8)
+      path([-30, -6, -36, 0, -30, 6], null, white, 2.8)
+      text('返回选关', 6, -0.22, 14.3, white)
+    })
     local(p.x, p.y, 1, () => {
       box(-p.w / 2, -p.h / 2 + 5.5, p.w, p.h, 29, 'rgba(5,26,46,.45)')
       box(-p.w / 2, -p.h / 2, p.w, p.h, 28, grad(-116, 126, '#fffcdd', '#fff7de', '#ffe7aa'), navy, 4)
@@ -1075,16 +1893,22 @@ function createHud(canvas) {
       text(paused ? '已暂停' : won ? '通关成功！' : '体力耗尽', 0, -61.2, 27.76, navy, 'center', '#fff', 4.26, 900)
       if (paused) {
         const flyer = w.player.mountKind === 'flyer'
-        text(flyer ? '星穗龙可挡一次伤害，低飞能捡水果' : '斑点蛋孵出花冠龙，紫蛋孵出星穗龙', 0, -25, 14.43, '#145568')
+        const guideTitle = w.road ? flyer ? '看到焰盏鳐蓄力，切换高低躲避' :
+          w.armed ? '中段找斑点蛋，后段右侧高台找紫蛋' : '空手出发，跳上右边高台拿金环' :
+          flyer ? '星穗龙可挡一次伤害，低飞能捡水果' : '斑点蛋孵出花冠龙，紫蛋孵出星穗龙'
+        text(guideTitle, 0, -25, 14.43, '#145568')
         const guide = flyer
           ? game.keyboard ? 'WASD 移动　空格起飞或切换高度　J 风刃' : '摇杆移动，蓝键起飞，再点切换高低'
           : game.keyboard ? 'WASD 移动   空格 跳跃   J 攻击   E 骑乘' : '左手摇杆移动，右手跳跃、攻击和骑乘'
         const tip = flyer ? (game.keyboard ? '按 E 降落，落地后再按 E 下龙' : '点绿键降落，落地后再点下龙') :
           '拖动画面转向，点旗帜回正视角'
         text(guide, 0, 4.7, 13.65, '#405f6c')
-        text(tip, 0, 29.53, 13.65, '#405f6c')
+        const runTip = game.keyboard ? '按住 Shift 加速，空格跳得更远' : '按住加速跑，滑到跳跃可加速跳'
+        text(w.road && !flyer ? runTip : tip, 0, 29.53, 13.65, '#405f6c')
       } else {
-        text(won ? '你抵达了山顶红旗！' : '沿途捡水果，可以恢复体力', 0, -25, 15, '#32616e')
+        text(won ? w.road ? '终极难度　山顶红旗已抵达！' : '你抵达了山顶红旗！' :
+          w.checkpoint ? '进度点 ' + (w.checkpoint.index + 1) + ' 已点亮，满体力重试' :
+          '沿途捡水果，可以恢复体力', 0, -25, 15, '#32616e')
         for (const [i, title, value] of [[-1, '水果', w.stats.fruits], [0, '击败', w.stats.enemies], [1, '用时', round(w.elapsed) + '秒']]) {
           text(title, 94 * i, 3, 12.86, '#417381')
           text(String(value), 94 * i, 25.5, 19.94, navy)
@@ -1095,10 +1919,11 @@ function createHud(canvas) {
       panelButton(ui.restart, '重新开始', false)
       panelButton(ui.resume, '继续游戏', true)
       small(ui.sound, () => a.sound(game.audio.enabled))
-    } else panelButton(ui.retry, won ? '再玩一次' : '重新挑战', true)
+    } else panelButton(ui.retry, won ? '再玩一次' : w.checkpoint ? '从进度点重试' : '重新挑战', true)
   }
   function draw(game) {
     const ui = game.layout, w = game.world, p = w.player
+    const goalPoint = w.goal
     const pad = game.input.display(), distance = ceil(hypot(goalPoint.x - p.x, goalPoint.z - p.z))
     const bearing = angle(atan2(goalPoint.x - p.x, goalPoint.z - p.z) - game.cam.yaw)
     const ready = w.phase === 'ready', mounted = p.riding, nearby = rideTarget(w)
@@ -1106,7 +1931,7 @@ function createHud(canvas) {
     const blue = flyer ? flightAction(p) : '跳跃'
     const stamina = ceil(p.stamina), sound = game.audio.enabled, pulse = ceil(w.gainTime * 12)
     const str = hint(w, game.cam.yaw, game.keyboard), flash = round(w.flash * 20) / 20
-    const key = [w.phase, game.paused, stamina, w.stats.fruits, p.mountKind, p.flightTarget, nearby,
+    const key = [game.selecting, game.focus, w.level, w.armed, pad.sprint, w.phase, game.paused, stamina, w.stats.fruits, p.mountKind, p.flightTarget, nearby,
       pad.x, pad.y, pad.ox, pad.oy, pad.attack, pad.jump, pad.ride, str, sound,
       distance, abs(bearing) > 0.27 ? Math.sign(bearing) : 0, flash, pulse].join('/')
     if (key === previous) return layer
@@ -1121,19 +1946,22 @@ function createHud(canvas) {
       ctx.fillStyle = 'rgba(255,56,43,' + flash * 0.65 + ')'
       ctx.fillRect(0, 0, ui.w, ui.h)
     }
-    if (game.paused || game.ended()) panel(game)
+    if (game.selecting) selection(ui, a, game.focus, game.keyboard)
+    else if (game.paused || game.ended()) panel(game)
     else {
       status(ui, stamina, w.stats.fruits, mounted, w.gain, pulse)
       waypoint(ui, distance, bearing)
       small(ui.sound, () => a.sound(sound))
       small(ui.pause, a.pause)
       stick(ui.stick, pad)
-      if (flyer) button(ui.attack, 'wind', '风刃', a.wind, pad.attack)
+      if (w.road) button(ui.sprint, flyer ? 'locked' : 'sprint', '加速跑', sprintIcon, pad.sprint && !flyer)
+      if (!w.armed) button(ui.attack, 'locked', '攻击', lockIcon, false)
+      else if (flyer) button(ui.attack, 'wind', '风刃', a.wind, pad.attack)
       else button(ui.attack, mounted ? 'water' : 'attack', mounted ? '喷水' : '攻击', mounted ? a.splash : a.fist, pad.attack)
       button(ui.jump, 'jump', blue, blue === '低飞' ? a.descend : a.jump, pad.jump)
       const icon = air ? a.land : flyer || nearby === 'flyer' ? a.feather : a.dino
       button(ui.ride, 'ride', air ? '降落' : mounted ? '下龙' : '骑乘', icon, pad.ride, nearby)
-      message(ui, str, ready, w.flash > 0 || p.stamina < 23)
+      message(ui, str, ready, w.flash > 0 || p.stamina < 23 || w.road && rayWarning(w), w.road)
     }
     ctx.restore()
     return layer
@@ -1308,6 +2136,250 @@ module.exports = {
   TAU, clamp, mix, smooth, randomSource, trail, bounds, playableBounds, width, base, ground, onLedge, fences,
   steps, ledges, egg, starEgg, goal, fruitSpots, nests, palms, signs, obstacles
 }
+
+},
+'./lantern': function(module, require) {
+'use strict'
+
+// Original collectible and air enemy parts. In the bind pose the lantern ray
+// looks along +z. Its two folded fins hinge independently behind the eyes.
+const { TAU } = require('./island')
+const { pose, up, tint } = require('./mesh')
+const { sin, cos } = Math
+
+function sunring(b) {
+  b.ring(0, 0, 0, 0.575, 0.107, 0xeb7b14, 32, 9)
+  b.ring(0, 0, 0, 0.602, 0.078, 0xffcc20, 32, 8)
+  b.ring(0, 0, -0.075, 0.597, 0.031, 0xfff8b5, 32, 6)
+  b.ring(0, 0, 0.074, 0.597, 0.031, 0xfff8b5, 32, 6)
+  for (let i = 0; i < 3; ++i) {
+    b.at(pose(0, 0, 0, 0, 0, i * TAU / 3), () => {
+      const tip = [0.264, 0.943, 0], end = [0.309, 0.584, 0]
+      for (const s of [-1, 1]) {
+        const mid = [-0.026, 0.728, 0.135 * s]
+        b.tri([-0.363, 0.535, 0], tip, mid, 0xffe155, [0, 0, s])
+        b.tri(mid, tip, end, 0xffb315, [0, 0, s])
+        b.tri([-0.363, 0.535, 0], mid, end, 0xff9e12, [0, 0, s])
+        b.beam([0, 0.539, 0], [0, 0.539, 0.11 * s], 0.166, 0.141, 0xffd344, 10)
+        b.ell(0, 0.539, 0.129 * s, 0.093, 0.121, 0.069, 0x0ac5cb, 8, 6, true)
+        b.ball(-0.028, 0.586, 0.186 * s, 0.031, 0xcbffff, 6, 4)
+      }
+      b.at(pose(0, -0.572, 0), () => {
+        b.beam([-0.149, 0, 0], [0.149, 0, 0], 0.12, 0.12, 0x077e85, 9)
+        for (let i = 0; i < 3; ++i) {
+          const x = i * 0.096 - 0.112
+          b.beam([x, 0, 0], [x + 0.05, 0, 0], 0.126, 0.126, 0x20e2c7, 9)
+        }
+      })
+    })
+  }
+}
+function lantern(b, high = true) {
+  const coral = high ? 0xef2351 : 0xf85d13, dark = high ? 0x541543 : 0x124151
+  const stripe = high ? 0xad194b : 0x168a97
+  b.ell(0, 0.054, -0.164, 0.699, 0.567, 0.824, v => v[1] > 0.15 ? coral : v[1] < -0.41 ? 0xffb721 : stripe, 20, 14)
+  b.ell(0, -0.14, 0.227, 0.62, 0.427, 0.52, dark, 16, 10)
+  // The curved brim and paired gold whiskers suggest a paper lantern.
+  b.ell(0, 0.204, 0.09, 0.785, 0.268, 0.697, coral, 18, 10)
+  b.ell(0, 0.247, 0.115, 0.674, 0.282, 0.603, stripe, 16, 10)
+  b.ell(0, 0.32, 0.107, 0.632, 0.282, 0.59, coral, 16, 10)
+  for (const s of [-1, 1]) {
+    b.at(pose(0.246 * s, -0.007, 0.689, s * 0.24, 0, 0.44 * s), () => {
+      b.ell(0, 0, 0, 0.196, 0.119, 0.086, 0xf97519, 14, 8)
+      b.mat(2, () => b.ell(0, 0.007, 0.016, 0.183, 0.103, 0.078, 0xfffa96, 12, 8))
+      b.ell(-0.018 * s, 0, 0.088, 0.047, 0.087, 0.026, 0x411436)
+      b.ell(0, 0.137, 0.042, 0.25, 0.067, 0.09, dark, 10, 6)
+    })
+    b.beam([0.26 * s, -0.212, 0.653], [0.39 * s, -0.172, 0.565], 0.026, 0.019, 0xff613b)
+    b.beam([0.52 * s, 0.217, 0.426], [0.85 * s, 0.34, 0.364], 0.096, 0.064, 0xffbb1b)
+    b.beam([0.85 * s, 0.34, 0.364], [0.975 * s, 0.59, 0.248], 0.069, 0.008, 0xffe571)
+    b.beam([0.28 * s, 0.18, -0.576], [0.45 * s, -0.171, -1.2], 0.128, 0.025, coral, 9)
+    b.ell(s * 0.48, -0.192, -1.214, 0.108, 0.118, 0.197, 0xffd62d, 8, 5)
+  }
+  for (let i = 0; i < 3; i++) {
+    const x = (i - 1) * 0.154
+    b.beam([x, -0.206, 0.701], [x, -0.328, 0.692], 0.049, 0.008, 0xffecd4, 5)
+  }
+  b.at(pose(0, 0.491, 0.48, 0, 0.49), () => {
+    b.ring(0, 0, 0, 0.154, 0.053, 0xffb518, 15, 5)
+    b.mat(2, () => b.ball(0, 0, 0.025, 0.134, 0xffee76, 12, 8))
+  })
+  b.beam([0, -0.412, 0.064], [0, -0.783, 0.064], 0.147, 0.065, stripe, 9)
+  b.mat(2, () => b.ell(0, -0.802, 0.064, 0.169, 0.233, 0.168, 0xffce21, 10, 6))
+  b.beam([0, -0.948, 0.064], [0, -1.218, 0.064], 0.083, 0.138, coral, 9)
+}
+function fan(b, high = true) {
+  const shade = high ? 0x9c235e : 0x154268
+  const wing = high ? 0xf43256 : 0x0cc7c3
+  const base = [0, 0.058, 0]
+  const top = [0.75, 0.32, 0.32], tip = [1.39, 0.52, -0.126]
+  const lower = [1.16, 0.04, -0.44], end = [0.71, -0.19, -0.82]
+  const middle = [0.62, 0.23, -0.16]
+  b.tri(base, top, middle, wing, up)
+  b.tri(top, tip, middle, tint(wing, 1.15), up)
+  b.tri(base, middle, end, shade, up)
+  b.tri(lower, end, middle, wing, up)
+  b.tri(lower, tip, middle, shade, up)
+  b.beam(base, top, 0.102, 0.085, shade, 7)
+  b.beam(top, tip, 0.087, 0.018, 0xffc21d, 7)
+  b.beam(middle, tip, 0.057, 0.018, 0xff8a14, 7)
+  b.beam(base, end, 0.06, 0.018, 0xff8b26, 7)
+}
+function warning(b) {
+  b.mat(2, () => {
+    for (let j = 0; j < 8; j++) {
+      const a = j * TAU / 8
+      const pos = (u, r) => [r * cos(a + u), r * sin(a + u), 0]
+      for (let i = 0; i < 4; ++i) {
+        const u = i * 0.154
+        b.quad(pos(u, 0.96), pos(u, 1.02), pos(u + 0.161, 1.02), pos(u + 0.161, 0.96), 0xffdc41, [0, 0, 1])
+      }
+      if (j % 2 === 1) b.tri(pos(0.16, 1.24), pos(0.31, 1.025), pos(0.46, 1.24), 0xff4537, [0, 0, 1])
+    }
+  })
+}
+function alert(b) {
+  b.ell(0, 0, 0, 0.287, 0.335, 0.06, 0xa70e2e, 12, 8)
+  b.mat(2, () => {
+    b.ring(0, 0, 0.023, 0.299, 0.037, 0xffbd27, 16, 5)
+    b.beam([0, 0.18, 0.087], [0, -0.046, 0.093], 0.073, 0.039, 0xffffdf)
+    b.ball(0, -0.149, 0.095, 0.054, 0xffffd4)
+  })
+}
+function streak(b) {
+  b.mat(2, () => b.beam([0, 0, 0], [0, 0.026, -1.06], 0.035, 0, 0xfff4ab, 5))
+}
+module.exports = { sunring, highRay: lantern, lowRay: b => lantern(b, false), highFin: fan,
+  lowFin: b => fan(b, false), warning, alert, streak }
+
+},
+'./menu': function(module, require) {
+'use strict'
+
+const { white, navy } = require('./art')
+
+// Hand-painted trail signs. Geometry and lettering share the hit regions
+// computed by controls.layout, including the vertical phone arrangement.
+function selection(ui, a, focus, keyboard) {
+  const { local, grad, path, circle, ellipse, text, star } = a
+  const k = ui.menuScale
+  const leaf = (x, y, size, turn) => local(x, y, size, () => {
+    path([0, 0, -11, -12, -4, -12, -13, -20, -9, -28, 0, -37,
+      8, -27, 10, -23, 4, -21, 11, -18, 8, -7], '#14a573', '#115a54', 2.5)
+    path([0, -2, -2, -23, 0, -35, 7, -26, 7, -23, 1, -21, 8, -17, 6, -9], '#81de46')
+    path([0, 1, -1, -25], null, '#b4ec59', 1.64)
+  }, turn)
+  function blossom(x, y, size) {
+    local(x, y, size, () => {
+      for (let i = 0; i < 5; ++i) local(0, 0, 1, () => {
+        ellipse(0, -8, 6.25, 8.61, '#ff6244', 0, '#973133', 1.43)
+        ellipse(-1, -9.78, 2, 3.86, '#ffad61', -0.12)
+      }, 1.2566 * i)
+      circle(0, 0, 6, '#ffba27', '#d04a19', 1.6)
+      circle(-1, -1.58, 3.24, '#fff287')
+    })
+  }
+  function egg(x, y, s, r, special) {
+    local(x, y, s, () => {
+      const shade = special ? '#55318e' : '#2b8884'
+      ellipse(0, 2, 18, 22, grad(-18, 26, ...(special ?
+        ['#e1adff', '#9556f3', '#6339b8'] : ['#fffefa', '#fff7d7', '#77dcd5'])), 0, shade, 2.1)
+      if (special) {
+        star(0, 3, 11.38, '#ffde41', '#ef8d20', 1.5)
+        star(8, -10, 3, white)
+        star(-11.1, 12, 2.46, white)
+      } else {
+        for (const [u, v, radius] of [[-8, 7, 5.7], [3, -10, 4.5], [10, 3, 4], [6, 15, 3.8]]) {
+          ellipse(u, v, radius * 0.83, radius, '#04bdb1', 0.3)
+        }
+      }
+      ellipse(-8, -9, 2.6, 5.3, '#ffffff', 0.58)
+    }, r)
+  }
+  function vignette(hard) {
+    const edge = hard ? '#8e2e23' : '#075972'
+    circle(0, 1, 34, edge, '#ffedab', 2.55)
+    circle(0, 0, 31, hard ? grad(-32, 26, '#bd3e4a', '#f78438', '#ffc946') :
+      grad(-32, 26, '#2ddfff', '#d6fbfd', '#6aeeb1'))
+    ellipse(0, 17, 26, 9, hard ? '#d84e2f' : '#0f855b')
+    if (hard) {
+      for (const [x, y, h] of [[-7, -19, 7], [4, -22, 8], [0, -29, 6], [-9, -31, 7], [9, -32, 6]]) {
+        circle(x, y, h, '#734553')
+        circle(x - 1, y - 1, h * 0.75, '#ae6d70')
+      }
+      path([-30, 17, -19, 4, -10, -14, 11, -14, 18, 0, 29, 17, 14, 22, -9, 23], '#58364b', edge, 2)
+      path([-27, 16, -10, -12, -14, 11, -7, 2, -5, 20], '#955366')
+      path([-12, -13, -8, -17, 10, -16, 22, 6, 9, -1, 9, 7, 3, 2, -1, 16,
+        -7, 8, -5, -1, -18, 4], '#ff5220')
+      path([-12, -13, -7, -15, 8, -14, 14, -5, 5, -9, 1, 4, -1, -7, -11, -4, -6, -10], '#ffe44e')
+      ellipse(0, -14, 9.3, 2.26, '#fff58c')
+      for (const s of [-1, 1]) {
+        path([7 * s, -16, 14 * s, -22, 20 * s, -21, 14 * s, -19], '#ffdd49')
+        circle(s * 19, -13, 2.13, '#ffe775')
+      }
+      star(-25, -7, 5.65, '#ffdb3d', white, 0.94)
+    } else {
+      leaf(-17, 14, 0.83, -0.58)
+      leaf(15, 11, 0.85, 0.86)
+      egg(11, -1, 0.86, 0.32, true)
+      egg(-10, 3, 0.97, -0.28, false)
+      blossom(17, 18.43, 0.57)
+    }
+    star(hard ? 20 : 11, -23, 6.5, '#ffde4f', white, 1.48)
+  }
+  function drawSign(id) {
+    const b = ui[id], hard = id === 'ultimate'
+    const ink = hard ? '#952e22' : '#065974'
+    const top = hard ? '#ffb531' : '#36efbb', bottom = hard ? '#f05225' : '#049a9d'
+    const colors = hard ? ['#ffa629', '#fa6228', '#e3411c'] : ['#15dba6', '#06b799', '#058f8e']
+    const shape = [-135, -33, -118, -38, 113, -38, 125, -34, 149, -3, 149, 3, 125, 32,
+      115, 36, -125, 36, -142, 26, -146, 7, -141, -1, -145, -10]
+    local(b.x, b.y, k, () => {
+      local(0, 7, 1, () => path(shape, 'rgba(12,40,47,.42)', 'rgba(12,40,47,.42)', 7))
+      local(0, 4, 1, () => path(shape, ink, navy, 6.5))
+      path(shape, grad(-38, 35, ...colors), navy, 6.9)
+      path(shape, null, focus === id ? '#ffdc3d' : '#fff3c6', focus === id ? 6.3 : 3.12)
+      path([-112, -32, 113, -32, 121, -29, 134, -12], null, top, 3.54)
+      path([-72, 31, 111, 31, 121, 26], null, bottom, 2.34)
+      path([87, -29, 109, -29, 82, 26, 60, 26], 'rgba(255,255,255,.056)')
+      path([116, -29, 122, -25, 94, 26, 89, 26], 'rgba(255,255,255,.072)')
+      local(-102, -1.7, 1, () => vignette(hard))
+      const title = hard ? '终极难度' : '第一关'
+      text(title, -53, -8.94, 27.5, ink, 'left', ink, 4.7, 900)
+      text(title, -53, -10.81, 27.5, white, 'left', ink, 3.55, 900)
+      text(hard ? '空手出发  ·  约 171 米' : '双龙相伴  ·  约 85 米', -52, 16.42,
+        13.1, '#fff7d4', 'left', ink, 2.65)
+      if (keyboard) {
+        a.round(93, -16.6, 30, 31, 8, ink, '#fff0bc', 2.05)
+        text(hard ? '2' : '1', 108, -0.8, 20, white)
+      } else {
+        path([102, -15, 119, 0, 102, 15], null, ink, 11.6)
+        path([102, -16, 119, -1, 102, 14], null, '#fff8ce', 6.4)
+      }
+      if (focus === id) {
+        star(-149, -30, 13, '#ffcb22', white, 2.3)
+        star(134, -37, 9.7, '#ffcb22', white, 2.2)
+      }
+    })
+  }
+  const titleY = ui.portrait ? ui.top + 47 * k : ui.first.y - 88 * k
+  local(ui.center + (ui.portrait ? 0 : ui.first.x - ui.center), titleY, k, () => {
+    for (const side of [-1, 1]) {
+      leaf(85 * side, 9, 1.05, side * 0.7)
+      leaf(84 * side, 9, 0.94, side * 1.62)
+      star(130 * side, -11, 6, '#ffd532', white, 1.56)
+    }
+    blossom(-93, 6, 0.84)
+    blossom(96, 10, 0.62)
+    text('选择关卡', 0, 3.85, 41.3, navy, 'center', navy, 9.5, 900)
+    text('选择关卡', 0, -0.8, 41.3, '#b06a10', 'center', navy, 8.4, 900)
+    text('选择关卡', 0, -3.4, 41.3, grad(-22, 18, '#fffdee', '#fff6ba', '#ffcb34'), 'center', '#fff5bb', 1.15, 900)
+  })
+  drawSign('first')
+  drawSign('ultimate')
+}
+
+module.exports = { selection }
 
 },
 './mesh': function(module, require) {
@@ -1875,7 +2947,8 @@ module.exports = {
 './plants': function(module, require) {
 'use strict'
 
-const { TAU, trail, width, ground, bounds, randomSource, mix, signs, palms } = require('./island')
+const island = require('./island')
+const { TAU, randomSource, mix } = island
 const { pose, up, normal, tint, blend } = require('./mesh')
 const { sin, cos, PI, abs } = Math
 const greens = [0x11895c, 0x139e58, 0x30ac3e, 0x65c831, 0x1eaa61, 0x6abf30]
@@ -1916,7 +2989,7 @@ function frond(b, length, breadth, rise, fall, color, splits, rng) {
   b.material = 0
 }
 
-function palm(b, tree, index) {
+function palm(b, tree, index, { ground } = island) {
   const [x, z, s, leanX, leanZ] = tree
   const rng = randomSource(3201 * (index + 1))
   const h = (3.48 + rng() * 0.52) * s
@@ -1979,13 +3052,13 @@ function flower(b, x, y, z, size, color, angle, tilt = -0.56) {
     else b.ell(0, 0.135, 0, 0.337, 0.216, 0.337, 0xffc327, 6, 3)
   })
 }
-function rock(b, x, z, r, rng) {
+function rock(b, x, z, r, rng, ground) {
   const c = [0x96acad, 0x91a1b0, 0xb8b7ab, 0xb7a08c][Math.floor(4 * rng())]
   b.at(pose(x, ground(x, z) - r * 0.035, z, TAU * rng(), rng() * 0.27, 0), () => {
     b.ell(0, 0, 0, r, r * (0.49 + rng() * 0.62), r * 0.75, c, 7, 5, true)
   })
 }
-function grass(b, x, z, size, rng) {
+function grass(b, x, z, size, rng, ground = island.ground) {
   const n = 3 + (rng() * 3 | 0)
   const y = ground(x, z)
   const color = rng() < 0.37 ? 0xb2e647 : 0x6bcc34
@@ -2004,17 +3077,19 @@ function grass(b, x, z, size, rng) {
   b.material = 0
 }
 
-function meadow(b, from, to) {
+function meadow(b, from, to, map = island) {
+  const { ground, bounds, trail, width, pathDistance } = map
   const rng = randomSource(54819 + Math.floor(232 * from))
   for (let i = 0; i < 18 * (to - from); ++i) {
     const z = mix(from, to, rng()), edge = bounds(z)
     const x = mix(edge[0] + 0.25, edge[1] - 0.25, rng())
-    const clearance = abs(x - trail(z)) - width(z)
+    const clearance = pathDistance ? pathDistance(x, z) : abs(x - trail(z)) - width(z)
     if (clearance < 0.1) continue
+    if (pathDistance && (ground(x, z) !== map.base(x, z) || map.rollers.some(r => abs(r.z - z) < 0.93))) continue
     const kind = rng()
     if (kind < 0.095 && clearance > 1.3) {
       const size = 0.35 + rng() * 0.81
-      if (kind < 0.031) rock(b, x, z, size * 0.69, rng)
+      if (kind < 0.031) rock(b, x, z, size * 0.69, rng, ground)
       else b.at(pose(x, ground(x, z) - 0.06, z, TAU * rng()), () => rosette(b, size, rng))
     } else if (kind < 0.163 && clearance > 0.26) {
       const color = [0xfffbdd, 0xff553f, 0xffbf09, 0xfff6ee, 0xff6479][rng() * 5 | 0]
@@ -2022,10 +3097,10 @@ function meadow(b, from, to) {
         const xx = x + 0.28 * cos(k * 2), zz = z + 0.25 * sin(k * 2)
         flower(b, xx, ground(xx, zz) + 0.14, zz, 0.085 + 0.074 * rng(), color, rng() - 0.5)
       }
-    } else grass(b, x, z, 0.097 + rng() * 0.18, rng)
+    } else grass(b, x, z, 0.097 + rng() * 0.18, rng, ground)
   }
   // Larger flowering plants frame the beach and the switchbacks.
-  const clusters = [
+  const clusters = map.clusters || [
     [-3.24, -0.87, 1.05], [3.69, -1.14, 1.18], [-4.64, 1.42, 1.03],
     [5.11, 2.31, 1.36], [4.52, 5.42, 1.06], [-3.14, 7.35, 0.76],
     [-2.62, 11.84, 0.85], [4, 13.49, 1.3], [-6.35, 18.67, 1.1],
@@ -2052,7 +3127,8 @@ module.exports = { palm, rosette, meadow, flower, grass }
 './props': function(module, require) {
 'use strict'
 const { PI, sin, cos, abs, max, min } = Math
-const { TAU, mix, randomSource, ground, goal, bounds } = require('./island')
+const island = require('./island')
+const { TAU, mix, randomSource } = island
 const { up, pose, blend, tint, normal } = require('./mesh')
 
 function post(b, x, y, z, h, r) {
@@ -2064,7 +3140,7 @@ function post(b, x, y, z, h, r) {
   }
 }
 
-function sign(b, spec) {
+function sign(b, spec, { ground } = island) {
   const [x, z, d] = spec
   b.at(pose(x, ground(x, z), z, -0.19 * Math.sign(x), 0, d * -0.075), () => {
     post(b, 0, 0, 0, 1.6, 0.104)
@@ -2104,7 +3180,7 @@ function pennants(b, p, q, sag, num, flags) {
   }
 }
 
-function fence(b, z0, z1, side, flags) {
+function fence(b, z0, z1, side, flags, { ground, bounds } = island) {
   const num = Math.ceil((z1 - z0) / 2.18)
   let prev
   for (let i = 0; i <= num; i++) {
@@ -2116,7 +3192,7 @@ function fence(b, z0, z1, side, flags) {
     prev = p
   }
 }
-function finish(b) {
+function finish(b, { ground, goal } = island) {
   b.at(pose(goal.x, ground(goal.x, goal.z), goal.z), () => {
     b.beam([0, -0.085, 0], [0, 0.13, 0], 1.54, 1.33, 0xf38c2d, 24)
     b.beam([0, 0.125, 0], [0, 0.189, 0], 1.36, 1.31, 0xffdb52, 24)
@@ -2240,7 +3316,7 @@ function bird(b, flap) {
     b.ell(0, -0.013, 0, 0.083, 0.072, 0.246, 0xfffaef, 6, 4)
   })
 }
-module.exports = { horizon, clouds, sign, fence, finish, falls, bird }
+module.exports = { horizon, clouds, sign, fence, finish, falls, bird, post, pennants, stack }
 
 },
 './renderer': function(module, require) {
@@ -2522,10 +3598,74 @@ function createRenderer(gl, canvas = gl.canvas) {
 module.exports = { createRenderer }
 
 },
+'./ridge': function(module, require) {
+'use strict'
+
+const { TAU, randomSource } = require('./island')
+const { pose, up, tint } = require('./mesh')
+const { stack } = require('./props')
+const { cos, sin } = Math
+
+// Black basalt shores and gold seams distinguish the harder route at a
+// glance. These distant cones sit entirely outside the playable coast.
+function cone(b, seed) {
+  const random = randomSource(seed)
+  const n = 19, ridges = []
+  for (let i = 0; i < n; i++) ridges.push(0.84 + random() * 0.24)
+  const point = (i, r, h) => {
+    const a = i / n * TAU
+    const k = ridges[i % n]
+    return [cos(a) * k * r, h * (0.96 + (k - 0.92) * 0.23), sin(a) * k * r]
+  }
+  b.mat(6, () => {
+    const profile = [[1.23, 0, 0xa7f3e2], [1.21, 0.04, 0x87585a], [1, 0.23, 0x5f5261],
+      [0.74, 0.47, 0x504462], [0.58, 0.74, 0x534157], [0.39, 1.08, 0x754250],
+      [0.31, 1.32, 0xc45a37], [0.302, 1.36, 0xff8831], [0.228, 1.32, 0xffc339]]
+    for (let i = 0; i < n; ++i) {
+      const amount = (i % 2 ? 0.87 : 1.03) + 0.12 * random()
+      const p = (j, k) => point(j, profile[k][0], profile[k][1])
+      for (let k = 0; k < profile.length - 1; k++) {
+        const a = p(i, k), d = p(i + 1, k)
+        b.quad(a, p(i, k + 1), p(i + 1, k + 1), d,
+          tint(profile[k][2], amount + 0.11 * random()), [a[0], 0.41, a[2]])
+      }
+      b.tri(p(i, 8), p(i + 1, 8), [0, 1.28, 0], 0xffdc4b, up)
+      if (i % 3 === 0) {
+        const foot = i % 2 ? 4 : 2
+        for (let k = 6; k > foot; k--) {
+          b.beam(p(i, k), p(i, k - 1), (k - foot) * 0.013, (k - foot - 1) * 0.013, 0xf95a23, 6)
+          b.beam(p(i, k), p(i, k - 1), (k - foot) * 0.014, (k - foot - 1) * 0.007, 0xffac2b, 5)
+        }
+      }
+    }
+    for (let i = 0; i < 11; i++) {
+      const size = 0.12 + random() * 0.14 + i * 0.016
+      b.ell(i * 0.059 + sin(i * 2.72) * 0.14, 1.37 + i * 0.094,
+        cos(i * 1.85) * 0.2, size, size * 0.94, size,
+        tint(i < 3 ? 0xfa9573 : 0x695975, 1 + 0.046 * i), 9, 6, true)
+    }
+  })
+}
+function ridge(b) {
+  for (const [x, z, r, seed] of [[-17, 35, 6.94, 7], [21.64, 90, 8.1, 131],
+    [-21.6, 136.2, 9.43, 29], [12, 188, 10.42, 357]]) {
+    b.at(pose(x, -1.12, z, 0.24 * seed, 0, 0, r), () => cone(b, seed))
+    for (let i = 0; i < 4; i++) {
+      stack(b, x + 3.2 * sin(1.83 * i), z - 7 + i * 4.63, 4.55, 4.58 + 1.04 * cos(i * 2.5), seed + 11 * i)
+    }
+  }
+  for (let i = 0; i < 14; i++) {
+    const s = i % 2 ? 1 : -1, x = s * (19.86 + 6 * cos(i * 2.1))
+    stack(b, x, 92 + i * 6.1, 3.82 + cos(i) * 1.04, 6.54 + 2.4 * sin(i * 3.71), 89 + i)
+  }
+}
+module.exports = { ridge }
+
+},
 './runtime': function(module, require) {
 'use strict'
 
-const { newGame, step, fixedStep } = require('./world')
+const { newGame, restartGame, step, fixedStep } = require('./world')
 const { layout, controls } = require('./controls')
 const { newCamera, follow } = require('./camera')
 const { createRenderer } = require('./renderer')
@@ -2534,22 +3674,39 @@ const { createCast } = require('./cast')
 const { createHud } = require('./hud')
 const { createAudio } = require('./audio')
 
+// The selection screen is a diorama using the same rigged cast and terrain.
+// Starting a level always creates a fresh world independent of this preview.
+function preview() {
+  const w = newGame()
+  w.preview = true
+  w.fruits = w.fruits.filter(f => f.z > 8)
+  w.enemies = []
+  w.player.yaw = 2.85
+  w.dino = { x: 1.61, z: 1.87, y: w.map.ground(1.61, 1.87), yaw: -2.72, hatch: 0 }
+  w.flyer = { x: -1.34, z: 2.28, y: 1.49, yaw: 2.31, hatch: 0, park: 0, liftOff: 0 }
+  return w
+}
 function mount(host) {
   const canvas = host.canvas
   const game = {
-    world: newGame(), cam: newCamera(), layout: layout(host.view()),
+    world: preview(), cam: newCamera(), layout: layout(host.view()), selecting: true, focus: null,
     audio: createAudio(host.makeAudio), keyboard: host.keyboard, paused: false,
     ended: () => game.world.phase === 'lost' || game.world.phase === 'won',
-    restart() {
-      game.world = newGame()
-      game.cam = newCamera()
+    menu() { game.open(preview()) },
+    choose(level) { game.open(newGame(level)) },
+    restart() { game.open(restartGame(game.world)) },
+    open(world) {
+      game.world = world
+      game.selecting = !!world.preview
+      game.focus = null
+      game.cam = newCamera(world.player)
       game.paused = false
       game.input.clear()
       resetTime()
       game.audio.play('click')
     },
     pause() {
-      if (game.ended()) return
+      if (game.selecting || game.ended()) return
       game.paused = !game.paused
       game.input.clear()
       resetTime()
@@ -2613,10 +3770,11 @@ function mount(host) {
     last = now
     const w = game.world
     if (!game.paused) {
-      if (w.phase === 'playing' || w.phase === 'ready') measure(dt)
+      if (!game.selecting && (w.phase === 'playing' || w.phase === 'ready')) measure(dt)
       carry += dt
       while (carry + 1e-9 >= fixedStep) {
-        step(w, game.input.read(fixedStep))
+        if (game.selecting) w.t += fixedStep
+        else step(w, game.input.read(fixedStep))
         carry -= fixedStep
       }
       for (const sound of w.sounds) game.audio.play(sound)
@@ -2624,7 +3782,7 @@ function mount(host) {
     }
     const layer = hud.draw(game)
     if (!redraw && !layer.dirty && (game.paused || game.ended() && w.endTime > 3.5)) return
-    const camera = follow(game.cam, w, game.paused ? 0 : dt, aspect)
+    const camera = follow(game.cam, w, game.paused ? 0 : dt, aspect, game.layout)
     drawScene(camera, w)
     drawCast(camera, w)
     renderer.render(camera, w.t, layer, w.phase === 'ready' ? 1 : sceneScale)
@@ -2655,58 +3813,85 @@ module.exports = { mount }
 'use strict'
 
 const { sin, cos, abs, hypot, max } = Math
-const { steps, ledges, palms, signs, goal, fences } = require('./island')
+const island = require('./island')
+const { createHazards } = require('./hazards')
+const { ridge } = require('./ridge')
+const { inFrontOfRider } = require('./camera')
 const { mesh, pose, identity } = require('./mesh')
 const { palm, meadow } = require('./plants')
 const { land, terrace, mesa, trailDetails } = require('./terrain')
 const { sign, fence, finish, clouds, horizon, falls, bird } = require('./props')
 
 function createScene(renderer) {
+  // Share the sky between levels. Build each island just once, when first
+  // visited. A restored GL context gets a new cache with its own buffers.
+  const scenes = new Map()
   const store = (build, detail = 1) => renderer.upload(mesh(b => {
     b.detail = detail
     build(b)
   }))
-  const pieces = []
-  function group(build, x, z, radius, casts = true, far = 61) {
-    pieces.push({ geo: store(build), x, z, radius, casts, far })
-  }
-  const cuts = [-8, 0, 8, 16, steps[0].z, 31, 39, 47, steps[1].z, 63, 71, 79, 86]
-  for (let i = 1; i < cuts.length; i++) {
-    const a = cuts[i - 1], b = cuts[i], mid = (a + b) / 2
-    pieces.push({
-      geo: store(m => land(m, a, b)), low: store(m => land(m, a, b, true)),
-      x: 0, z: mid, radius: 11, casts: false, far: 74
-    })
-    group(m => {
-      trailDetails(m, a, b)
-      meadow(m, a, b)
-    }, 0, mid, 9, true, 20)
-  }
-  for (const s of steps) group(b => terrace(b, s), 0, s.z, 12)
-  for (const l of ledges) group(b => mesa(b, l), l.x, l.z, l.rz + 1.3)
-  for (const s of signs) group(b => sign(b, s), s[0], s[1], 1.7, true, 36)
-  for (const f of fences) {
-    group(b => fence(b, ...f), f[2] * 7, (f[1] + f[0]) / 2, 8, true, 40)
-  }
-  group(finish, goal.x, goal.z, 6, true, 70)
-  group(b => b.at(pose(-3.86, 0, 0), falls), -9, 42, 12, false, 77)
-  const trees = palms.map((p, i) => ({
-    tree: store(b => palm(b, p, i)), low: store(b => palm(b, p, i), 0.52), x: p[0], z: p[1], h: p[2], dx: p[3], dz: p[4]
-  }))
   const sky = store(clouds, 0.62)
   const rocks = store(horizon)
   const gull = [store(b => bird(b, false)), store(b => bird(b, true))]
+  return (cam, w) => {
+    if (!scenes.has(w.map)) scenes.set(w.map, buildIsland(renderer, w.map, store, sky, rocks, gull))
+    scenes.get(w.map)(cam, w)
+  }
+}
+function buildIsland(renderer, map, store, sky, rocks, gull) {
+  const { steps, ledges, palms, signs, goal, fences } = map
+  const challenge = map !== island
+  const pieces = []
+  function group(build, x, z, radius, casts = true, far = 61, hideNear = false) {
+    pieces.push({ geo: store(build), x, z, radius, casts, far, hideNear })
+  }
+  const cuts = challenge ?
+    [-8, 0, 8, 16, 23, 38, 45, 60, 78, 86, 110, 117, 135, 151, 159, 166] :
+    [-8, 0, 8, 16, steps[0].z, 31, 39, 47, steps[1].z, 63, 71, 79, 86]
+  if (challenge) {
+    for (const c of map.crossings) cuts.push(c.from, c.to)
+    cuts.sort((a, b) => a - b)
+  }
+  for (let i = 1; i < cuts.length; i++) {
+    const a = cuts[i - 1], b = cuts[i], mid = (a + b) / 2
+    if (challenge && map.crossings.some(c => c.from === a)) continue
+    pieces.push({
+      geo: store(m => land(m, a, b, false, map)), low: store(m => land(m, a, b, true, map)),
+      x: 0, z: mid, radius: challenge ? 14 : 11, casts: false, far: 74
+    })
+    group(m => {
+      trailDetails(m, a, b, map)
+      meadow(m, a, b, map)
+    }, 0, mid, 9, true, 20)
+  }
+  for (const s of steps) group(b => terrace(b, s), 0, s.z, 12)
+  for (const l of ledges) group(b => mesa(b, l, map), l.x, l.z, l.rz + 1.3)
+  for (const s of signs) group(b => sign(b, s, map), s[0], s[1], 1.7, true, 36, challenge)
+  for (const f of fences) {
+    group(b => fence(b, ...f, map), f[2] * 7, (f[1] + f[0]) / 2, 8, true, 40)
+  }
+  group(b => finish(b, map), goal.x, goal.z, 6, true, 70)
+  if (challenge) {
+    group(b => b.at(pose(-11.28, 0, 38), falls), -16, 80, 12, false, 77)
+    group(ridge, 0, 88, 125, false, 190)
+  } else group(b => b.at(pose(-3.86, 0, 0), falls), -9, 42, 12, false, 77)
+  const drawRoad = challenge && createHazards(renderer, group)
+  const trees = palms.map((p, i) => ({
+    tree: store(b => palm(b, p, i, map)), low: store(b => palm(b, p, i, map), 0.52), x: p[0], z: p[1], h: p[2], dx: p[3], dz: p[4]
+  }))
   const submit = renderer.submit
   return (cam, w) => {
     const t = w.t
-    submit(sky, pose(0, cam.eye[1] * 0.74, 0), false)
+    submit(sky, pose(0, cam.eye[1] * 0.74, challenge ? w.player.z - 40 : 0), false)
     submit(rocks, identity, false)
+    if (drawRoad) drawRoad(w, cam)
     const c = cos(cam.yaw), s = sin(cam.yaw), eye = cam.eye
     for (const o of pieces) {
       const x = o.x - eye[0], z = o.z - eye[2]
       const d = x * s + z * c
       if (d < -o.radius || d > o.far + o.radius) continue
       if (abs(x * c - z * s) > d / cam.fx + 1.7 * o.radius) continue
+      if (o.hideNear && inFrontOfRider(cam, o.x, o.z, 1.12, 1.4)) continue
       submit(o.low && d > 26 ? o.low : o.geo, identity, o.casts && d < 15 + o.radius)
     }
     const riderDepth = (w.player.x - eye[0]) * s + (w.player.z - eye[2]) * c
@@ -2714,6 +3899,7 @@ function createScene(renderer) {
       const x = o.x - eye[0], z = o.z - eye[2]
       const d = x * s + z * c, horiz = x * c - z * s
       if (d < 0.64 || d > 47 || abs(horiz) > d / cam.fx + 5) continue
+      if (challenge && d < riderDepth + 1.55 && abs(horiz + o.dx * c - o.dz * s) < 2.85 * o.h + 0.6) continue
       if (d < 5.78 && (abs(horiz) < 1.56 || hypot(o.dx + x, o.dz + z) < 4.67 * o.h)) continue
       // The portrait flight camera looks past more palms. Omit foreground
       // crowns that would sit between the lens and the rider.
@@ -3195,7 +4381,8 @@ module.exports = {
 './terrain': function(module, require) {
 'use strict'
 
-const { TAU, bounds, base, width, trail, ground, ledges, mix, randomSource } = require('./island')
+const island = require('./island')
+const { TAU, bounds, base, trail, mix, randomSource } = island
 const { up, normal, tint } = require('./mesh')
 const { sin, cos, min, max } = Math
 
@@ -3233,8 +4420,57 @@ function turf(b, a, d, out, footA, footD, seed, outD = out) {
   }
 }
 
-function land(b, from, to, low = false) {
-  const columns = low ? 12 : 25, rows = Math.ceil((to - from) * (low ? 0.55 : 1.67))
+// Steep banks leave a visible strip of water under a jump. Keep the turf
+// lip level with the collision plane. Only the lower rock layers jut out.
+function channelBank(b, left, right, dir) {
+  const [start, y, z] = left, end = right[0], depth = y + 1.04
+  const at = (x, h, out) => [x, h, z + dir[2] * out]
+  const n = Math.ceil((end - start) / 0.8)
+  const colors = [0xa4df45, 0x6eb932, 0x438d40, 0x8b493b, 0xc56e44, 0xdf9056,
+    0x95727a, 0x715b66, 0xd4a377, 0xffdf9d, 0xeaffff]
+  function section(i) {
+    const x = mix(start, end, i / n), wave = 0.5 + 0.5 * sin(2.37 * i + z)
+    const seam = 0.035 * cos(i * 4.14 + z) + 0.049 * sin(i * 0.93 + z)
+    return [at(x, y, 0), at(x, y - 0.065, 0.12), at(x, y - 0.17, 0.13),
+      at(x, y - 0.24 - wave * 0.107, 0.073), at(x, y - 0.43 - wave * 0.081, 0.019),
+      at(x, y - depth * (0.37 + seam), 0.08 + wave * 0.12),
+      at(x, y - depth * (0.53 + seam), 0.07 + wave * 0.16),
+      at(x, y - depth * (0.58 + seam), 0.09 + wave * 0.16),
+      at(x, y - depth * (0.83 - seam), 0.215 + wave * 0.23),
+      at(x, -0.91, 0.35 + wave * 0.22), at(x, -1.025, 0.52 + wave * 0.21),
+      at(x, -1.08, 0.64 + wave * 0.33)]
+  }
+  let prev = section(0)
+  for (let i = 1; i <= n; ++i) {
+    const next = section(i)
+    for (let j = 0; j < colors.length; ++j) {
+      const col = tint(colors[j], 1 + 0.075 * sin(i * 41.8 + j * 0.77))
+      b.quad(prev[j], next[j], next[j + 1], prev[j + 1], col, dir)
+    }
+    if (i < n && sin(i * 2.33 + z) > 0.58) {
+      // Alternating leaf pairs drape below the edge, clear of the walkway.
+      const x = next[0][0], count = 3 + i % 5
+      let root = at(x, y - 0.09, 0.11)
+      for (let k = 0; k < count; ++k) {
+        const side = k % 2 ? -1 : 1, h = y - 0.21 - k * 0.165
+        const u = x + 0.042 * sin(k + i), w = 0.25 - k * 0.015
+        const mid = at(u + w * side * 0.37, h - 0.02, 0.29)
+        const tip = at(u + w * side, h - 0.19, 0.345)
+        const stem = at(u, h - 0.13, 0.244)
+        b.tri(root, at(u + w * side, h + 0.055, 0.19), tip, k % 3 ? 0x7fcf38 : 0xbada2e, dir)
+        b.tri(root, tip, stem, k % 3 ? 0x20834d : 0x49ac36, dir)
+        b.tri(root, mid, tip, 0x4aba43, dir)
+        root = stem
+      }
+    }
+    prev = next
+  }
+}
+
+function land(b, from, to, low = false, map = island) {
+  const { bounds, base, trail, width, pathDistance } = map
+  const columns = pathDistance ? (low ? 22 : 46) : low ? 12 : 25
+  const rows = Math.ceil((to - from) * (low ? 0.55 : 1.67))
   let last = null
   for (let k = 0; k <= rows; k++) {
     const z = mix(from, to, k / rows)
@@ -3245,7 +4481,7 @@ function land(b, from, to, low = false) {
       const h = base(x, z, from)
       const p = [x, h, z]
       const n = [(h - base(x + 0.1, z, from)) * 10, 1, (h - base(x, z + 0.1, from)) * 10]
-      row.push([p, n, 0xffffff, x - middle, half])
+      row.push([p, n, 0xffffff, pathDistance ? pathDistance(x, z) + half : x - middle, half])
     }
     if (k) {
       b.mat(1, () => {
@@ -3261,8 +4497,12 @@ function land(b, from, to, low = false) {
       turf(b, last[0][0], row[0][0], [-1, 0, 0], undefined, undefined, k)
       turf(b, last[columns][0], row[columns][0], [1, 0, 0], undefined, undefined, k)
     }
-    if (z === -8 || z === 86) {
-      for (let j = 0; j < columns; j++) turf(b, row[j][0], row[j + 1][0], [0, 0, z < 0 ? -1 : 1], undefined, undefined, j)
+    const bank = pathDistance && (k === 0 && map.crossings.some(c => c.to === from) ||
+      k === rows && map.crossings.some(c => c.from === to))
+    if (bank || z === -8 || z === (pathDistance ? 166 : 86)) {
+      const dir = [0, 0, k === 0 ? -1 : 1]
+      if (bank) channelBank(b, row[0][0], row[columns][0], dir)
+      else for (let j = 0; j < columns; j++) turf(b, row[j][0], row[j + 1][0], dir, undefined, undefined, j)
     }
     last = row
   }
@@ -3288,7 +4528,7 @@ function terrace(b, s) {
     }
   }
 }
-function mesa(b, l) {
+function mesa(b, l, { base } = island) {
   const n = 24
   const at = (i, s) => {
     const a = i * TAU / n
@@ -3305,7 +4545,7 @@ function mesa(b, l) {
   }
 }
 
-function trailDetails(b, from, to) {
+function trailDetails(b, from, to, { trail, width, base } = island) {
   const rng = randomSource(73 + Math.floor(from * 8))
   for (let i = 0; i < (to - from) * 5; i++) {
     const z = mix(from, to, rng())
@@ -3321,13 +4561,214 @@ function trailDetails(b, from, to) {
 module.exports = { land, terrace, mesa, trailDetails }
 
 },
+'./ultimate': function(module, require) {
+'use strict'
+
+// Distances are metres. A crossing replaces the whole strip of land, including
+// the two verges. The same definitions drive mesh cuts and collision surfaces.
+const { clamp, mix, smooth, onLedge } = require('./island')
+const { abs, sin, cos, min, max } = Math
+
+const rules = {
+  sprint: 1.45, drain: 2.4, fruit: 12, hit: 30, fall: 10,
+  patrol: 1.68, speed: [2.75, 2.28, 3.96], reach: [5.85, 6.6, 8.4],
+  airReach: 10.8, windup: 0.72, rush: 11.8, recovery: 4.3
+}
+
+// Flat straight approaches put the lip of every jump at the same elevation
+// as its landing. A smoothstep between bends gives zero slope at both ends.
+function profile(points) {
+  return z => {
+    if (z <= points[0][0]) return points[0][1]
+    let i = 1
+    while (i < points.length && points[i][0] < z) i++
+    if (i === points.length) return points[i - 1][1]
+    const [a, x] = points[i - 1], [b, u] = points[i]
+    return mix(x, u, smooth(a, b, z))
+  }
+}
+const trail = profile([
+  [-8, -0.5], [0, 0], [6, 0.5], [13, -0.65], [21, -3.7], [27, -1.5], [36, -1.5],
+  [45, 3.8], [50, 4.5], [59, 4.5], [66, 0.5], [75, 0.5], [83, -4.1],
+  [90, -1.8], [106, -1.8], [114, 3.35], [122, 1.7], [130, 1.7],
+  [138, -3.15], [141, -2.55], [145, -2.55], [151, 2.65], [159, 0.75], [166, 0.75]
+])
+const slope = profile([
+  [-8, -0.3], [0, 0.22], [6, 0.22], [14, 0.64], [20, 0.64], [27, 1.65], [36, 1.65],
+  [46, 2.32], [59, 2.32], [66, 3.03], [75, 3.03], [82, 3.6], [91, 4.25], [107, 4.25],
+  [112, 4.72], [120, 4.72], [123, 5.04], [130, 5.04], [140, 5.91], [145, 5.91], [149, 6.17], [158, 7.48]
+])
+const width = z => 1.96 + 0.17 * sin(0.84 * z) + 0.47 * smooth(152, 158, z)
+const base = (x, z) => slope(z)
+const ledges = [
+  { x: 4.85, z: 15.8, rx: 2.18, rz: 2.58, h: 0.96 },
+  { x: 8.35, z: 116.5, rx: 2.72, rz: 3, h: 1.23 },
+  { x: -4.65, z: 6.3, rx: 1.75, rz: 2.24, h: 0.86 },
+  { x: -7.75, z: 20.2, rx: 1.51, rz: 2.38, h: 1.04 },
+  { x: 7.76, z: 43.6, rx: 1.67, rz: 2.13, h: 1.12 },
+  { x: 7.2, z: 61.8, rx: 1.64, rz: 1.96, h: 0.94 },
+  { x: -0.16, z: 84, rx: 1.72, rz: 2.46, h: 1.07 },
+  { x: -5.7, z: 91.25, rx: 1.55, rz: 1.94, h: 0.76 },
+  { x: -2.3, z: 113.9, rx: 1.96, rz: 2.54, h: 0.89 },
+  { x: -7.24, z: 139, rx: 1.64, rz: 2.46, h: 1.18 },
+  { x: 6.91, z: 152.3, rx: 1.7, rz: 2.65, h: 1.05 }
+]
+// Ground is the terrain envelope used for flight. Support under a walker
+// additionally depends on the bridge, broken slabs and ferry (crossings.js).
+function ground(x, z) {
+  for (const l of ledges) {
+    if (abs(z - l.z) <= l.rz && onLedge(x, z, l)) return slope(z) + l.h
+  }
+  return slope(z)
+}
+const bulge = (z, at, span) => smooth(span, 2.4, abs(z - at))
+function bounds(z) {
+  const x = trail(z)
+  const w = 7.62 + 0.57 * sin(z * 0.53) - 4.46 * max(smooth(161, 166, z), smooth(-3, -8, z))
+  return [x - w + 0.32 * cos(1.32 * z) - 1.55 * bulge(z, 114, 6) - 1.35 * bulge(z, 54, 10),
+    x + w + 0.32 * sin(1.27 * z) + 2.95 * bulge(z, 16, 9) + 2.98 * bulge(z, 116, 9)]
+}
+function playableBounds(z, radius) {
+  const b = bounds(z), inset = max(0.45, radius)
+  return [b[0] + inset, b[1] - inset]
+}
+
+const weapon = { x: 4.85, z: 15.8 }
+const egg = { x: -5.55, z: 81.7 }
+const starEgg = { x: 8.35, z: 116.5 }
+const goal = { x: 0.75, z: 159 }
+const checkpoints = [37, 76, 107, 138].map(z => ({ x: trail(z), y: slope(z), z }))
+const crossings = [
+  { kind: 'crumble', from: 29, to: 34.6, half: 1.94, count: 2 },
+  { kind: 'gap', from: 52, to: 56.5, half: 1.33, offset: -5.35 },
+  { kind: 'bridge', from: 67, to: 74, half: 1.23 },
+  { kind: 'ferry', from: 94, to: 104, half: 1.95, length: 3.4, travel: 2.38, period: 5.2 },
+  { kind: 'crumble', from: 124, to: 129.6, half: 1.64, count: 2 },
+  { kind: 'bridge', from: 141, to: 145, half: 1.16 }
+].map(o => ({ ...o, x: trail(o.from) + (o.offset || 0), y: slope(o.from) }))
+
+// Leave a second sandy trail through the grass at forks. Both the vegetation
+// and the ground material sample this function, including at the bridge ends.
+const forks = [
+  [[6, 0.5], [10.5, 2.78], [15.8, 4.85], [19.4, 2.76], [23, trail(23)]],
+  [[44.8, trail(44.8)], [51, -0.85], [57.3, -0.85], [62.4, trail(62.4)]],
+  [[76.4, trail(76.4)], [81.7, egg.x], [86.9, trail(86.9)]],
+  [[108, trail(108)], [112.7, 6.44], [116.5, 8.35], [119, 7.71], [122.7, trail(122.7)]]
+].map(points => ({ from: points[0][0], to: points[points.length - 1][0], path: profile(points) }))
+function pathDistance(x, z) {
+  let d = abs(x - trail(z)) - width(z)
+  for (const f of forks) {
+    if (z >= f.from && z <= f.to) d = min(d, abs(x - f.path(z)) - 1.18)
+  }
+  return d
+}
+
+const rollers = [
+  [24.3, 3.4, 0.54], [40.8, 3.1, 2.1], [63.5, 3, 4.35],
+  [87.9, 2.9, 0.42], [111, 3.2, 2.5], [134.8, 2.85, 1.28], [151.3, 2.64, 3.42]
+].map(([z, period, phase]) => ({ x: trail(z), z, period, phase, travel: 3.68, radius: 0.87 }))
+
+// Each vent has a fixed phase offset in seconds. Steam rises before ignition.
+const vents = [
+  [44.2, -0.82, 0], [44.2, 1.26, 1.61], [47, 0, 0.87],
+  [61.1, -0.5, 2], [85.4, -1.21, 0.34], [85.4, 1.14, 1.86], [90.3, 0, 0.72],
+  [119.6, -1, 0.61], [119.6, 1.2, 2.15], [131.7, 0.02, 1.26],
+  [147.4, -1.15, 1.62], [147.4, 1.12, 0], [154.35, 0, 0.56]
+].map(([z, dx, offset]) => ({ x: trail(z) + dx, z, offset, period: 3.2, warn: 0.88, burn: 1.12 }))
+
+// Type, x, z, patrol span and initial angle. Types 3/4 are the low/high
+// lanes of the original lantern ray. Their rush never changes lanes.
+const nests = [
+  [0, 0.24, 7.5, 1.26, 0.85], [1, -0.54, 12.4, 1.5, 3.4],
+  [0, 3.63, 18.94, 1.12, 2.12], [2, -2.7, 20.1, 1.7, 0.72],
+  [0, -1.7, 26.4, 1.1, 1.7], [1, -4.4, 27, 0.88, 1.54],
+  [2, 2.8, 42.9, 1.3, 2.25], [0, 5.4, 46.4, 1.34, 1.48],
+  // Give the right thumb time to leave the jump button and attack on landing.
+  [1, 3.4, 49.8, 1.1, 5.36], [2, 5.24, 61.8, 1.77, 2.02],
+  [0, 2.25, 61.6, 1.57, 2.93], [0, -0.68, 65, 0.74, 3.51],
+  [1, 0.35, 69.45, 0.55, 1.56], [0, -2.73, 80.46, 1.41, 2.92],
+  [1, -6.32, 79.5, 0.85, 1.02], [2, -4.32, 83.4, 1.04, 1.62],
+  [1, -2.15, 86.7, 1.17, 4.75], [0, -3.65, 90.24, 1.13, 2.26],
+  [2, -1.77, 92.9, 1.15, 4.73], [0, 1.62, 111.4, 1.36, 0.57],
+  [1, 5.45, 112.4, 0.79, 1.62], [2, 3.16, 115.84, 1.46, 2.32],
+  [0, 7.48, 120.45, 1.12, 3.05], [1, 1.18, 121.28, 1.18, 1.39],
+  [2, 1.2, 130.52, 1.2, 1.19], [0, 3, 132, 1.22, 5.05],
+  [1, -1.78, 134.7, 1.37, 3.62], [2, -3.07, 142.35, 0.34, 2.1],
+  [1, 1.73, 147.33, 1.27, 4.27], [0, -0.55, 148.51, 1.68, 0.34],
+  [2, 3.06, 152.56, 1, 2.97], [1, 1.32, 155.17, 1.42, 2.12],
+  [4, 3.72, 129.5, 1.36, 0.15], [3, -0.45, 135.6, 1.09, 3.21],
+  [4, -4.5, 142.2, 1.43, 2.12], [3, 1.71, 148.45, 1.37, 0.64],
+  [4, 1.25, 155.13, 1.42, 3.66]
+]
+const fruitSpots = [
+  [0.6, 2.46], [0.46, 5.35], [1.45, 8.58], [2.98, 10.85], [3.63, 12.68],
+  [-4.65, 6.3], [-0.35, 14.63], [-2.36, 17.2], [2.53, 19.82], [-7.75, 20.24],
+  [-3.5, 21.82], [-2.86, 23.44], [-1.5, 27.64], [-1.46, 35.63],
+  [-0.6, 38.85], [1.32, 41.7], [7.76, 43.6], [4.2, 45.93], [4.18, 49.27],
+  [2.4, 47.2], [0.42, 49.02], [-0.81, 51.24], [-0.86, 53.74], [-0.85, 56.07],
+  [0.04, 59.12], [4.46, 57.91], [7.22, 61.8], [2.48, 62.38], [0.46, 65.76],
+  [0.53, 68.4], [0.42, 71.69], [0.52, 74.55], [-1.41, 78.9], [-4.87, 79.48],
+  [-3.66, 82.78], [-0.24, 84.03], [-3.13, 86.72], [-1.89, 89.25], [-5.7, 91.25],
+  [-1.8, 92.51], [-1.85, 105.3], [-1.12, 109], [1.84, 111.38], [-2.3, 113.86],
+  [5.8, 112.1], [6.97, 113.64], [8.99, 118.17], [6.12, 120.59], [3.32, 115.75],
+  [1.84, 121.8], [1.68, 123.3], [1.77, 130.53], [0.04, 133.45], [-2.55, 136.31],
+  [-7.24, 139], [-3.12, 140.12], [-2.36, 143.3], [-1.39, 146.17],
+  [1.31, 148.54], [2.07, 150.19], [6.88, 152.42], [2.22, 153.12], [1.24, 156.05]
+]
+const signs = [
+  [2.51, 6.68, 1], [2.04, 13.13, 0], [-4.74, 26.7, 0],
+  [1.19, 45.49, -1], [6.91, 50.31, 0], [2.76, 65.92, -1],
+  [-3.72, 77.46, -1], [0.62, 92.6, 0], [3.63, 109.87, 1],
+  [5.73, 113.66, 0], [4.14, 122.8, -1], [-5.58, 140.09, 1]
+]
+// z, side, size, horizontal lean. Keep verges clear at both fork entrances.
+const palms = [
+  [-3, -1, 1.25], [-2, 1, 1.13], [1.76, -1, 1.17], [2.45, 1, 1.2],
+  [7.9, -1, 0.87], [9.34, 1, 1.06], [12.82, -1, 1.31], [16.82, 1, 1.02],
+  [19.88, -1, 1.12], [22.89, 1, 0.97], [27.63, -1, 1.28], [35.63, 1, 1.19],
+  [39.04, -1, 1.2], [43.55, 1, 1.16], [45.25, -1, 1.33], [49.3, 1, 1.02],
+  [50, -1, 0.99], [58.88, 1, 1.19], [60.5, -1, 1.22], [64.42, 1, 1.16],
+  [65.03, -1, 0.76], [75.7, 1, 1.14], [78.52, -1, 1.19], [82.18, 1, 0.8],
+  [84.6, -1, 1.04], [88.05, 1, 1.33], [91.25, -1, 1.06], [92.06, 1, 0.95],
+  [105.8, -1, 1.17], [107.12, 1, 1.08], [112.5, -1, 1.17], [115.18, 1, 0.88],
+  [118.7, -1, 1.07], [122.1, 1, 1.19], [132.44, 1, 1.26], [137.3, -1, 1.1],
+  [139.58, 1, 0.94], [146.61, -1, 1.1], [149.11, 1, 1.02],
+  [152.86, -1, 1.12], [156.7, 1, 1.19], [159.97, -1, 1.05]
+].map(([z, side, size], i) => [
+  bounds(z)[side > 0 ? 1 : 0] - side * 1.02, z, size, -side * (0.88 + sin(i) * 0.5), 0.5 * cos(i)
+])
+const obstacles = palms.map(([x, z, size]) => [x, z, 0.28 * size])
+  .concat(signs.map(([x, z]) => [x, z, 0.17]))
+const fences = [[3.88, 7.3, 1, true], [21.23, 26, -1, false], [35.65, 40, -1, true],
+  [46.51, 50.55, 1, true], [60.21, 64.5, -1, false], [77.41, 81.91, 1, true],
+  [89, 93.2, -1, true], [106.29, 111.41, -1, false], [114, 119, 1, true],
+  [131, 135.81, 1, true], [147.81, 153.62, -1, true], [155, 159.1, 1, false]]
+const clusters = [
+  [-3.32, -0.74, 1.06], [3.49, -0.45, 1.3], [5.73, 3.42, 1.16], [-2.63, 3.3, 0.86],
+  [3.58, 5.83, 1.16], [-2.48, 8.62, 0.85], [5.67, 10.33, 1.07], [6.08, 16.72, 0.88],
+  [2.77, 16.92, 0.71], [-4.38, 17.2, 1.1], [0.75, 23.56, 0.91], [-4.15, 27.75, 0.9],
+  [1.67, 35.16, 1.2], [-4.03, 37.53, 1.23], [-1.36, 42.83, 0.97], [8.24, 47.03, 1.04],
+  [2.06, 50.42, 0.72], [-3.07, 57.84, 0.9], [5.46, 60.35, 0.88], [-2.8, 66, 1.39],
+  [3.56, 75.85, 1.04], [-6.92, 81.76, 1.26], [-6.1, 83.09, 1.05], [-1.54, 82.86, 1.04],
+  [1.42, 86.33, 0.85], [-4.62, 92.86, 1.24], [1.1, 104.77, 0.96], [-4, 109.24, 1.13],
+  [10.14, 117.24, 0.87], [6.81, 118.08, 0.7], [-1.41, 120.46, 1.32],
+  [5.16, 130.44, 1.36], [-5.56, 135.94, 0.78], [0.52, 139.89, 1.1],
+  [-5, 145.67, 1.12], [5.54, 149.16, 1.02], [-1.83, 155.58, 1.05], [3.8, 157.07, 0.88]
+]
+
+module.exports = { rules, trail, base, width, bounds, playableBounds, ground, pathDistance,
+  ledges, steps: [], weapon, egg, starEgg, goal, checkpoints, crossings, rollers, vents,
+  nests, fruitSpots, signs, palms, fences, obstacles, clusters }
+
+},
 './world': function(module, require) {
 'use strict'
 
-const {
-  TAU, clamp, mix, randomSource, playableBounds, ground, steps, goal, egg, starEgg,
-  fruitSpots, nests, obstacles, palms, signs
-} = require('./island')
+const island = require('./island')
+const { TAU, clamp, mix, randomSource } = island
+const ultimate = require('./ultimate')
+const { startChallenge, pickup, checkProgress, moveRay, roadHint, rayWarning } = require('./challenge')
+const { advanceRoad, checkRoad, supported, fixedShore } = require('./crossings')
 const { abs, sin, cos, sqrt, min, max, atan2, PI } = Math
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 const angle = a => atan2(sin(a), cos(a))
@@ -3338,18 +4779,22 @@ const MOUNT_REACH = 2.55, SPIN_REACH = 2.36
 const DRAIN = 1.5
 // Target clearance above local ground. Zero means landing, null means walking.
 const HIGH = 3.5, LOW = 1.06, CEILING = 4.85
-const airObstacles = palms.map(([x, z, size]) => [x, z, 0.28 * size, ground(x, z) + 3.4 * size])
-  .concat(signs.map(([x, z]) => [x, z, 0.17, ground(x, z) + 1.6]))
+function airObstacles({ palms, signs, ground }) {
+  return palms.map(([x, z, size]) => [x, z, 0.28 * size, ground(x, z) + 3.4 * size])
+    .concat(signs.map(([x, z]) => [x, z, 0.17, ground(x, z) + 1.6]))
+}
 const names = { dino: '花冠龙', flyer: '星穗龙' }
 const starColors = [0xffd23b, 0xffffca, 0xff983b]
 const foamColors = [0x1ee7d2, 0x99fff1, 0xffffff, 0x52c6ff]
 const wingColors = [0xb092ff, 0xffd247, 0xfff9ed, 0xff8bbe]
 const flowerColors = [0xff7554, 0xffe657, 0x32edc5, 0xf674c2, 0xffffee]
 
-function makeFruit(x, z, i, rise = 0) {
+function makeFruit(ground, x, z, i, rise = 0) {
   return { x, z, y: ground(x, z), phase: i * 1.94, rise, eaten: false }
 }
-function newGame() {
+function newGame(level = 'first', checkpoint = null) {
+  const map = level === 'ultimate' ? ultimate : island
+  const { ground, goal, egg, starEgg, fruitSpots, nests } = map
   const player = {
     x: 0, z: 0, y: ground(0, 0), yaw: PI * 0.84, vx: 0, vz: 0, vy: 0,
     grounded: true, grace: 0.1, jumpBuffer: 0, attackBuffer: 0, attack: 0, cooldown: 0, spin: 0,
@@ -3357,9 +4802,11 @@ function newGame() {
     flightTarget: null, bank: 0, invulnerable: 0, hit: 0, stride: 0, run: 0, land: 0, mount: 0,
     stamina: 100
   }
-  return {
+  const w = {
+    level, map, airObstacles: airObstacles(map), armed: true,
+    goal: { ...goal, y: ground(goal.x, goal.z) },
     phase: 'ready', t: 0, elapsed: 0, endTime: 0,
-    player, fruits: fruitSpots.map((a, i) => makeFruit(a[0], a[1], i)),
+    player, fruits: fruitSpots.map((a, i) => makeFruit(ground, a[0], a[1], i)),
     egg: { ...egg, y: ground(egg.x, egg.z), broken: false },
     starEgg: { ...starEgg, y: ground(starEgg.x, starEgg.z), broken: false },
     dino: null, flyer: null, projectiles: [], particles: [],
@@ -3371,6 +4818,11 @@ function newGame() {
     stats: { fruits: 0, enemies: 0, rides: 0, blocks: 0 },
     sounds: [], lastGasp: false
   }
+  if (map === ultimate) startChallenge(w, checkpoint)
+  return w
+}
+function restartGame(w) {
+  return newGame(w.level, w.phase === 'lost' ? w.checkpoint : null)
 }
 
 function notify(w, text, time = 1.6, keys = '') {
@@ -3386,6 +4838,9 @@ function rideTarget(w) {
     const d = w[id]
     if (!d || abs(p.y - d.y) >= 1.65) continue
     const distance = dist(p, d)
+    // A recently parked flower mount can be a few centimetres closer
+    // than the new hatchling. Honour its on-screen boarding prompt.
+    if (w.road && id === 'flyer' && d.hatch > 0 && distance <= MOUNT_REACH) return id
     if (distance <= best) { best = distance; kind = id }
   }
   return kind
@@ -3402,31 +4857,43 @@ function flightAction(p) {
 }
 function hint(w, yaw, keyboard = false) {
   const p = w.player
+  if (w.road) {
+    const ray = rayWarning(w)
+    if (ray) return '焰盏鳐' + (ray.type === 4 ? '高空' : '低空') +
+      '冲刺！' + (keyboard ? '按空格' + flightAction(p) : '快点「' + flightAction(p) + '」')
+    if (w.phase === 'ready' && w.checkpoint) {
+      return '从进度点 ' + (w.checkpoint.index + 1) + ' 继续　' + (w.armed ? '武器已保留' : '还没有武器')
+    }
+  }
   if (w.noteTime > 0) return keyboard && w.keyNote || w.note
-  if (w.phase === 'ready') return keyboard ? 'WASD 或摇杆移动，按 J 打碎左前方的紫蛋' : '摇杆移动，攻击左前方的紫蛋可孵出星穗龙'
+  if (w.road && w.rescueHeading !== null) return keyboard ? '松开移动键再走，或转向继续' : '松开摇杆再走，或转向继续'
+  if (w.phase === 'ready' && !w.road) return keyboard ? 'WASD 或摇杆移动，按 J 打碎左前方的紫蛋' : '摇杆移动，攻击左前方的紫蛋可孵出星穗龙'
   const target = rideTarget(w)
   if (target) return (keyboard ? '按 E ' : '按「骑乘」') + '骑上' + names[target]
   if (p.flightTarget === 0) return '正在降落，落地后可下龙'
   if (p.flightTarget !== null) {
     if (p.stamina < 28 && p.flightTarget === HIGH) return '体力不足，低飞捡水果！'
-    if (p.z > 74) return '靠近红旗就能通关'
-    const height = (p.y - ground(p.x, p.z)).toFixed(1)
+    if (p.z > w.goal.z - 4.5) return '靠近红旗就能通关'
+    const height = (p.y - w.map.ground(p.x, p.z)).toFixed(1)
     const action = flightAction(p)
-    const tip = p.flightTarget === HIGH ? '点「低飞」捡水果' : '点「升高」越过草台'
+    const tip = p.flightTarget === HIGH ? '点「低飞」捡水果' :
+      w.road ? '点「升高」躲开低空怪' : '点「升高」越过草台'
     return '离地 ' + height + ' 米　' + (keyboard ? '空格' + action + '　E 降落' : tip)
   }
+  if (!w.armed) return roadHint(w, keyboard)
   const e = nearestEgg(w)
   if (e && dist(p, e) < (p.riding ? SPIN_REACH : 4.3)) {
     const name = e === w.egg ? '斑点蛋' : '紫色星纹蛋'
+    if (w.road && e === w.starEgg && p.y < e.y - 0.3) return '跳上右边的草台，再靠近紫蛋'
     if (p.riding) return '先下龙，再攻击' + name
     return dist(p, e) < SPIN_REACH ? (keyboard ? '按 J ' : '按「攻击」') + '打碎' + name : '再靠近' + name + '一些'
   }
   if (p.mountKind === 'flyer') return keyboard ? '空格起飞　J 风刃　E 下龙' : '点「起飞」升空，摇杆控制方向'
-  if (steps.some(s => s.z - p.z < (p.riding ? 5 : 4) && s.z - p.z > 0)) return '向前移动，跳上草台'
+  if (w.map.steps.some(s => s.z - p.z < (p.riding ? 5 : 4) && s.z - p.z > 0)) return '向前移动，跳上草台'
   if (p.stamina < 28) return '体力不足，快去捡水果！'
-  if (p.z > 74) return '靠近红旗就能通关'
+  if (p.z > w.goal.z - 4.5) return '靠近红旗就能通关'
   if (abs(angle(yaw)) > 0.7) return '轻点旗帜标记回正视角'
-  return ''
+  return w.road ? roadHint(w, keyboard) : ''
 }
 function burst(w, at, height, colors, count, power = 1) {
   const random = w.random
@@ -3465,20 +4932,25 @@ function updateEffects(w, dt) {
   for (const e of w.enemies) {
     e.hurt = max(0, e.hurt - dt)
     e.death = max(0, e.death - dt)
-    e.lift = e.type === 2 ? 0.59 + sin(w.t * 4.1 + e.phase) * 0.17 : 0
+    if (!e.lane) e.lift = e.type === 2 ? 0.59 + sin((w.road ? w.tick / 60 : w.t) * 4.1 + e.phase) * 0.17 : 0
   }
 }
 
 // Each simulation step is short enough to test the two axes independently.
 // Leaving a ledge is free. Approaching it requires the feet to clear its top.
-function moveAxis(p, axis, step, clearance) {
+function moveAxis(w, p, axis, step, clearance) {
+  const { ground, playableBounds } = w.map
   if (step === 0) return
   let x = p.x, z = p.z
   if (axis === 'x') x += step
-  else z = clamp(z + step, -6.9, 84.9)
+  else z = clamp(z + step, -6.9, w.road ? 164.9 : 84.9)
   const edge = playableBounds(z, p.riding ? 0.59 : 0.42)
   x = clamp(x, edge[0], edge[1])
-  if (ground(x, z) > p.y + clearance) return
+  if (w.road && !supported(w, x, z)) {
+    // A vertical rim cannot hold you up over open water. Ground patrols
+    // turn at the edge. Airborne actors are free to cross it.
+    if (p !== w.player && p.type !== 2) return
+  } else if (ground(x, z) > p.y + clearance) return
   if (p.riding !== undefined) {
     const leading = Math.sign(step) * (p.riding ? 0.47 : 0.285)
     const edgeHeight = axis === 'x' ? ground(x + leading, z) : ground(x, z + leading)
@@ -3487,42 +4959,44 @@ function moveAxis(p, axis, step, clearance) {
   p.x = x
   p.z = z
 }
-function separate(p, cx, cz, r, clearance = STEP_HEIGHT) {
+function separate(w, p, cx, cz, r, clearance = STEP_HEIGHT) {
   const x = p.x - cx, z = p.z - cz
   if (abs(z) >= r || abs(x) >= r) return
   const d = sqrt(x * x + z * z)
   if (d < r && d > 0) {
-    moveAxis(p, 'x', x * (r / d - 1), clearance)
-    moveAxis(p, 'z', z * (r / d - 1), clearance)
+    moveAxis(w, p, 'x', x * (r / d - 1), clearance)
+    moveAxis(w, p, 'z', z * (r / d - 1), clearance)
   } else if (d === 0 && p.mountKind === 'flyer') {
     // Landing directly on the centre of a solid object has no radial normal.
-    moveAxis(p, 'x', p.x > 0 ? -r : r, clearance)
-    if (p.x === cx) moveAxis(p, 'z', r, clearance)
+    moveAxis(w, p, 'x', p.x > 0 ? -r : r, clearance)
+    if (p.x === cx) moveAxis(w, p, 'z', r, clearance)
   }
 }
-function walk(p, dx, dz, radius, clearance = STEP_HEIGHT) {
-  moveAxis(p, 'x', dx, clearance)
-  moveAxis(p, 'z', dz, clearance)
-  for (const o of obstacles) separate(p, o[0], o[1], radius + o[2], clearance)
+function walk(w, p, dx, dz, radius, clearance = STEP_HEIGHT) {
+  moveAxis(w, p, 'x', dx, clearance)
+  moveAxis(w, p, 'z', dz, clearance)
+  for (const o of w.map.obstacles) separate(w, p, o[0], o[1], radius + o[2], clearance)
 }
 // Bump into the nest from the trail without being pushed around its curved
 // edge. Lateral input still lets the player walk around it on either side.
-function bump(p, oldX, oldZ, obj, radius) {
+function bump(w, p, oldX, oldZ, obj, radius) {
   if (dist(p, obj) >= radius) return
   if (Math.hypot(oldX - obj.x, oldZ - obj.z) < radius) {
-    separate(p, obj.x, obj.z, radius)
+    separate(w, p, obj.x, obj.z, radius)
     return
   }
   if (abs(p.x - obj.x) < abs(oldX - obj.x)) p.x = oldX
   if (abs(p.z - obj.z) < abs(oldZ - obj.z)) p.z = oldZ
 }
 function parkingSpot(w, d, other) {
+  const { ground, playableBounds, obstacles } = w.map
   const p = w.player, floor = ground(p.x, p.z)
   function trySpot(gap, off) {
     const a = p.yaw + off
     const x = p.x + sin(a) * gap, z = p.z + cos(a) * gap
     const b = playableBounds(z, 0.68), y = ground(x, z)
-    if (z <= -7 || z >= 85 || x <= b[0] || x >= b[1] || abs(y - floor) >= 0.5 ||
+    if (w.road && (!fixedShore(z, 0.4) || !fixedShore(p.z, 0.12))) return null
+    if (z <= -7 || z >= (w.road ? 165 : 85) || x <= b[0] || x >= b[1] || abs(y - floor) >= 0.5 ||
         (other && dist({ x, z }, other) <= 1.98) ||
         [w.egg, w.starEgg].some(e => !e.broken && dist({ x, z }, e) <= 1.6) ||
         obstacles.some(o => Math.hypot(x - o[0], z - o[1]) < 0.9)) return null
@@ -3562,6 +5036,8 @@ function park(w) {
   w.sounds.push('off')
 }
 function ride(w) {
+  if (!w.armed) return notify(w, '先去右边的高台找武器')
+  const { ground, playableBounds } = w.map
   const p = w.player
   if (p.flightTarget !== null) {
     if (p.flightTarget !== 0) w.sounds.push('descend')
@@ -3577,6 +5053,9 @@ function ride(w) {
   const target = rideTarget(w)
   if (!target) {
     const e = nearestEgg(w)
+    if (w.road && e && dist(p, e) > 4.3) {
+      return notify(w, e === w.egg ? '找找中段路边的斑点蛋' : '找找后段高台上的紫蛋')
+    }
     if (e && (dist(p, e) < 4.3 || (!w.dino && !w.flyer))) {
       notify(w, e === w.egg ? '先用攻击打碎斑点蛋' : '先用攻击打碎紫色星纹蛋')
     } else notify(w, w.dino || w.flyer ? '再靠近坐骑一些' : '坐骑已为你挡下伤害')
@@ -3602,10 +5081,12 @@ function ride(w) {
   w.sounds.push('ride')
 }
 function hatch(w, e) {
+  const { ground } = w.map
   const flyer = e === w.starEgg
   const kind = flyer ? 'flyer' : 'dino'
   e.broken = true
   const d = { x: e.x, z: e.z, y: e.y, yaw: PI * 0.75, hatch: flyer ? 1.5 : 0.46 }
+  if (w.road) d.yaw = w.player.x > e.x ? PI * 1.087 : PI * 0.913
   w[kind] = d
   if (flyer) {
     d.park = 0
@@ -3619,7 +5100,7 @@ function hatch(w, e) {
       d.x = x
       d.y = ground(x, e.z)
     }
-    d.yaw = dx >= 0 ? PI * 0.78 : PI * 0.956
+    d.yaw = w.road ? (dx >= 0 ? PI * 1.132 : PI * 0.868) : dx >= 0 ? PI * 0.78 : PI * 0.956
   }
   burst(w, e, 0.92, flyer ? wingColors : [0xfff7d4, 0x14c3b4, 0xffbe49, 0xffffff], 28, 1.37)
   w.sounds.push('hatch')
@@ -3633,12 +5114,19 @@ function strike(w, e, damage) {
   if (e.hp === 0) {
     w.stats.enemies++
     e.death = 0.28
-    w.fruits.push(makeFruit(e.x, e.z, e.id, 0.34))
+    // A ray can be above water. Its reward must land somewhere reachable.
+    let { x, z } = e
+    if (w.road && !fixedShore(z, 0)) {
+      const c = w.map.crossings.find(c => z > c.from && z < c.to)
+      z = c.to + 0.65
+      x = w.map.trail(z)
+    }
+    w.fruits.push(makeFruit(w.map.ground, x, z, e.id, 0.34))
     w.sounds.push('defeat')
   } else {
     const a = atan2(e.x - w.player.x, e.z - w.player.z)
-    walk(e, sin(a) * 0.61, cos(a) * 0.61, 0.35)
-    e.y = ground(e.x, e.z)
+    if (!e.lane) walk(w, e, sin(a) * 0.61, cos(a) * 0.61, 0.35)
+    e.y = w.map.ground(e.x, e.z)
     w.sounds.push('hit')
   }
 }
@@ -3676,9 +5164,10 @@ function attack(w) {
 
 function updateAttacks(w, dt) {
   const p = w.player
-  if (!p.riding && p.attack > 0.065) {
+  if (w.armed && !p.riding && p.attack > 0.065) {
     for (const e of [w.egg, w.starEgg]) {
-      if (!e.broken && dist(p, e) < SPIN_REACH && abs(p.y - e.y) < 1.52) hatch(w, e)
+      if (!e.broken && dist(p, e) < SPIN_REACH && abs(p.y - e.y) < 1.52 &&
+          (!w.road || e !== w.starEgg || p.y >= e.y - 0.18)) hatch(w, e)
     }
     for (const e of w.enemies) {
       if (e.spin !== p.spin && dist(e, p) < SPIN_REACH && abs(p.y - e.y - e.lift) < 1.32) {
@@ -3693,7 +5182,7 @@ function updateAttacks(w, dt) {
     q.z += dt * q.vz
     q.y += dt * q.vy
     q.life -= dt
-    if (q.y + 0.17 < ground(q.x, q.z)) q.life = 0
+    if (q.y + 0.17 < w.map.ground(q.x, q.z)) q.life = 0
     for (const e of w.enemies) {
       if (e.hp > 0 && dist(e, q) < 0.93 && abs(q.y - e.y - e.lift - 0.54) < 0.96) {
         strike(w, e, 2)
@@ -3719,6 +5208,7 @@ function hurt(w, e) {
   if (p.riding) {
     const kind = p.mountKind
     w[kind] = null
+    if (w.road && kind === 'flyer') p.shieldLanding = true
     p.mountKind = p.flightTarget = null
     p.attack = p.mount = 0
     w.stats.blocks++
@@ -3726,10 +5216,11 @@ function hurt(w, e) {
     notify(w, names[kind] + '挡下一击，体力未受损！', 1.95)
     w.sounds.push('block')
   } else {
-    p.stamina -= 24
+    const damage = w.road ? w.map.rules.hit : 24
+    p.stamina -= damage
     w.flash = 0.32
     burst(w, p, 0.95, starColors, 11, 0.95)
-    notify(w, '受击！体力 −24', 1.15)
+    notify(w, '受击！体力 −' + damage, 1.15)
     w.sounds.push('damage')
   }
 }
@@ -3738,26 +5229,31 @@ function updateEnemies(w, dt) {
   const p = w.player
   for (const e of w.enemies) {
     if (e.hp <= 0 || e.hurt > 0) continue
+    if (e.lane) {
+      moveRay(w, e, dt, hurt)
+      continue
+    }
     const d = dist(p, e)
-    const wave = e.phase + w.t * (e.type === 2 ? 1.57 : 1.17)
-    const reach = e.type === 1 ? 4.4 : e.type === 2 ? 5.6 : 3.9
+    const wave = e.phase + (w.road ? w.tick / 60 : w.t) * (e.type === 2 ? 1.57 : 1.17)
+    const reach = w.road ? w.map.rules.reach[e.type] : e.type === 1 ? 4.4 : e.type === 2 ? 5.6 : 3.9
     e.chase = d < reach && dist(p, e.home) < reach + 1.9 && abs(p.y - e.y) < 2.2
     const x = (e.chase ? p.x : e.home.x + e.span * sin(wave)) - e.x
     const z = (e.chase ? p.z : e.home.z + 0.54 * cos(wave)) - e.z
     const distance = Math.hypot(x, z)
-    const speed = e.chase ? [1.83, 1.52, 2.64][e.type] : 1.12
+    const speed = w.road ? (e.chase ? w.map.rules.speed[e.type] : w.map.rules.patrol) :
+      e.chase ? [1.83, 1.52, 2.64][e.type] : 1.12
     const stride = min(distance, speed * dt)
     if (distance > 0.01) {
       e.yaw += angle(atan2(x, z) - e.yaw) * min(1, dt * 10)
-      walk(e, x / distance * stride, z / distance * stride, 0.34, e.type === 2 ? 1.38 : STEP_HEIGHT)
-      e.y = ground(e.x, e.z)
+      walk(w, e, x / distance * stride, z / distance * stride, 0.34, e.type === 2 ? 1.38 : STEP_HEIGHT)
+      e.y = w.map.ground(e.x, e.z)
       e.stride += stride * 5.5
     }
     if (dist(e, p) < (p.riding ? 1.08 : 0.82) &&
         p.y < e.y + e.lift + 0.8 && p.y + 1.12 > e.y + e.lift) {
       hurt(w, e)
-      separate(e, p.x, p.z, 0.77)
-      e.y = ground(e.x, e.z)
+      separate(w, e, p.x, p.z, 0.77)
+      e.y = w.map.ground(e.x, e.z)
     }
   }
 }
@@ -3776,25 +5272,25 @@ function changeAltitude(w) {
   w.noteTime = 0
   w.sounds.push(p.flightTarget === HIGH ? 'ascend' : 'descend')
 }
-function flyPast(p, x, z, radius, top) {
+function flyPast(w, p, x, z, radius, top) {
   // Ease into lateral contact on descent, including when the player was
   // hovering right above the centre of an egg, a parked mount, or a palm.
   const extent = clamp((top + 0.9 - p.y) / 0.9, 0, 1)
-  if (extent) separate(p, x, z, radius * extent)
+  if (extent) separate(w, p, x, z, radius * extent)
 }
-function fly(p, dt) {
+function fly(w, p, dt) {
   // Follow slopes smoothly, without snapping to a higher or lower terrace.
   // Keep a small downward speed on final approach to guarantee touchdown.
-  const height = p.y - ground(p.x, p.z)
+  const height = p.y - w.map.ground(p.x, p.z)
   const desired = clamp((p.flightTarget - height) * 6, -4.4, p.flightTarget ? 5.7 : -0.85)
   p.vy = mix(p.vy, desired, 1 - Math.exp(-18 * dt))
   p.y += p.vy * dt
-  moveAxis(p, 'x', p.vx * dt, STEP_HEIGHT)
-  moveAxis(p, 'z', p.vz * dt, STEP_HEIGHT)
+  moveAxis(w, p, 'x', p.vx * dt, STEP_HEIGHT)
+  moveAxis(w, p, 'z', p.vz * dt, STEP_HEIGHT)
   // Above the scenery the same island boundary applies. Reintroduce solid
   // obstacles on approach, before the rider can land inside a trunk or sign.
-  for (const [x, z, radius, top] of airObstacles) {
-    flyPast(p, x, z, radius + 0.46, top)
+  for (const [x, z, radius, top] of w.airObstacles) {
+    flyPast(w, p, x, z, radius + 0.46, top)
   }
 }
 
@@ -3807,14 +5303,24 @@ function movePlayer(w, dt, cmd) {
   p.cooldown = max(0, p.cooldown - dt)
   p.attack = max(0, p.attack - dt)
   p.jumpBuffer = cmd.jump ? 0.16 : max(0, p.jumpBuffer - dt)
-  p.attackBuffer = cmd.attack ? 0.105 : max(0, p.attackBuffer - dt)
+  p.attackBuffer = w.armed && cmd.attack ? 0.105 : max(0, p.attackBuffer - dt)
+  if (!w.armed && cmd.attack && w.noteTime <= 0) notify(w, '还没有武器，先找金环', 1.13)
   p.grace = p.grounded ? 0.1 : max(0, p.grace - dt)
   let dx = cmd.x || 0, dz = cmd.z || 0
+  if (w.road && w.rescueHeading !== null) {
+    if ((!dx && !dz) || cmd.jump || abs(angle(atan2(dx, dz) - w.rescueHeading)) > 0.52) {
+      w.rescueHeading = null
+    } else dx = dz = 0
+  }
   const len = Math.hypot(dx, dz)
   if (len > 1) { dx /= len; dz /= len }
   const turn = len > 0.05 ? angle(atan2(dx, dz) - p.yaw) : 0
   p.yaw += turn * (1 - Math.exp(-18 * dt))
   if (cmd.ride) ride(w)
+  if (w.road) {
+    // Releasing ends a sprint. Pressing it in midair cannot start one.
+    p.sprinting = !!(cmd.sprint && p.mountKind !== 'flyer' && !p.hit && (p.grounded || p.sprinting))
+  }
   if (p.mountKind === 'flyer' && p.jumpBuffer > 0 && !p.hit) {
     changeAltitude(w)
   } else if (p.jumpBuffer > 0 && p.grace > 0 && !p.hit) {
@@ -3828,38 +5334,43 @@ function movePlayer(w, dt, cmd) {
     p.attackBuffer = 0
     attack(w)
   }
-  const speed = p.riding ? RIDE : WALK
+  const speed = (p.riding ? RIDE : WALK) * (p.sprinting ? w.map.rules.sprint : 1)
   const accel = p.hit > 0 ? 3.2 : p.grounded ? 20 : 11
   p.vx = mix(p.vx, dx * speed, 1 - Math.exp(-dt * accel))
   p.vz = mix(p.vz, dz * speed, 1 - Math.exp(-dt * accel))
   const x = p.x, z = p.z
   if (p.flightTarget !== null) {
     p.bank = mix(p.bank, -0.49 * clamp(turn, -1, 1), 1 - Math.exp(-8 * dt))
-    fly(p, dt)
+    fly(w, p, dt)
   } else {
     p.bank = 0
     p.vy -= GRAVITY * dt
     p.y += p.vy * dt
-    walk(p, p.vx * dt, p.vz * dt, p.riding ? 0.46 : 0.33)
+    walk(w, p, p.vx * dt, p.vz * dt, p.riding ? 0.46 : 0.33)
   }
   for (const e of [w.egg, w.starEgg]) {
     if (e.broken) continue
-    if (p.flightTarget !== null) flyPast(p, e.x, e.z, 1.18, e.y + 1.86)
-    else bump(p, x, z, e, 1.18)
+    if (p.flightTarget !== null) flyPast(w, p, e.x, e.z, 1.18, e.y + 1.86)
+    else bump(w, p, x, z, e, 1.18)
   }
   for (const d of [w.dino, w.flyer]) {
     if (!d || d === w[p.mountKind] || p.y <= d.y - 1.26) continue
-    if (p.flightTarget !== null) flyPast(p, d.x, d.z, 1.54, d.y + 1.26)
+    if (p.flightTarget !== null) flyPast(w, p, d.x, d.z, 1.54, d.y + 1.26)
     else if (p.y - d.y >= 1.26) continue
-    else if (d === w.flyer) separate(p, d.x, d.z, p.riding ? 1.86 : 1.52)
-    else if (d.hatch > 0) bump(p, x, z, d, 1.18)
-    else separate(p, d.x, d.z, p.riding ? 1.54 : 1.066)
+    else if (d === w.flyer) separate(w, p, d.x, d.z, p.riding ? 1.86 : 1.52)
+    else if (d.hatch > 0) bump(w, p, x, z, d, 1.18)
+    else separate(w, p, d.x, d.z, p.riding ? 1.54 : 1.066)
   }
-  const floor = ground(p.x, p.z)
+  const floor = w.map.ground(p.x, p.z)
+  const solid = !w.road || supported(w, p.x, p.z) && p.y >= floor - max(STEP_HEIGHT, -p.vy * dt)
+  if (!solid && p.flightTarget === 0) {
+    p.flightTarget = LOW
+    notify(w, '下方是水面，到岸边再降落')
+  }
   if (p.flightTarget !== null) p.y = min(p.y, floor + CEILING)
   if (p.flightTarget > 0) {
     p.y = max(p.y, floor + 0.01)
-  } else if (p.y <= floor || (p.grounded && p.y < floor + 0.14)) {
+  } else if (solid && (p.y <= floor || (p.grounded && p.y < floor + 0.14))) {
     if (p.flightTarget === 0) {
       p.flightTarget = null
       p.land = 0.17
@@ -3872,6 +5383,7 @@ function movePlayer(w, dt, cmd) {
       burst(w, p, 0.03, [0xffebc2, 0xfff3d9], 6, 0.63)
     }
     p.grounded = true
+    if (w.road) p.shieldLanding = false
     p.y = floor
     p.vy = 0
   } else p.grounded = false
@@ -3888,9 +5400,10 @@ function collect(w) {
     if (dist(f, p) > (p.riding ? 1.69 : 1.56) || p.y < f.y - 0.86 || p.y > f.y + 1.32) continue
     f.eaten = true
     w.stats.fruits++
-    w.gain = min(19, 100 - Math.ceil(p.stamina))
+    const restore = w.road ? w.map.rules.fruit : 19
+    w.gain = min(restore, 100 - Math.ceil(p.stamina))
     w.gainTime = 0.54
-    p.stamina = min(100, p.stamina + 19)
+    p.stamina = min(100, p.stamina + restore)
     burst(w, f, 0.56, starColors, 11, 0.78)
     w.sounds.push('fruit')
   }
@@ -3902,7 +5415,7 @@ function step(w, cmd = {}) {
   if (w.phase === 'won' || w.phase === 'lost') {
     w.endTime += dt
     if (w.phase === 'won' && w.endTime < 2.5 && w.t % 0.24 < dt) {
-      burst(w, goalPoint, 2.8, flowerColors, 11, 1.38)
+      burst(w, w.goal, 2.8, flowerColors, 11, 1.38)
     }
     return
   }
@@ -3912,25 +5425,32 @@ function step(w, cmd = {}) {
   }
   w.elapsed += dt
   const p = w.player
-  p.stamina -= dt * DRAIN
+  p.stamina -= dt * (w.road ? w.map.rules.drain : DRAIN)
+  if (w.road) {
+    w.tick++
+    advanceRoad(w)
+  }
   movePlayer(w, dt, cmd)
+  if (w.road) pickup(w, notify, burst)
   updateAttacks(w, dt)
   updateEnemies(w, dt)
+  if (w.road) checkRoad(w, hurt)
   collect(w)
+  if (w.road) checkProgress(w, cmd, notify, burst)
   if (p.stamina < 22 && !w.lastGasp) w.sounds.push('low')
   w.lastGasp = p.stamina < 22
   if (p.stamina <= 0) {
     p.stamina = 0
     w.phase = 'lost'
     w.sounds.push('lost')
-  } else if (dist(p, goal) < 2.16) {
+  } else if (dist(p, w.goal) < 2.16) {
     w.phase = 'won'
     w.sounds.push('won')
-    burst(w, goalPoint, 2.5, flowerColors, 48, 1.86)
+    burst(w, w.goal, 2.5, flowerColors, 48, 1.86)
   }
 }
-const goalPoint = { ...goal, y: ground(goal.x, goal.z) }
-module.exports = { newGame, step, fixedStep, canRide, rideTarget, flightAction, hint, angle, goalPoint }
+const goalPoint = { ...island.goal, y: island.ground(island.goal.x, island.goal.z) }
+module.exports = { newGame, restartGame, step, fixedStep, canRide, rideTarget, flightAction, hint, angle, goalPoint }
 
 }
 };
@@ -3949,6 +5469,7 @@ const notice = document.getElementById('notice')
 const live = document.getElementById('state')
 const Audio = window.AudioContext || window.webkitAudioContext
 const { hint, flightAction } = require('./world')
+const { rayWarning } = require('./challenge')
 function view() {
   const css = getComputedStyle(document.getElementById('safe'))
   const inset = name => parseFloat(css['padding' + name]) || 0
@@ -3960,11 +5481,14 @@ function view() {
 function announcement(game) {
   const w = game.world, p = w.player
   const keys = game.keyboard
+  if (game.selecting) return '选择关卡。' + (keys ? '按 1 进入第一关，按 2 进入终极难度。' : '点第一关或终极难度。')
   if (game.paused) return keys ? '已暂停。回车继续。' : '已暂停。点「继续游戏」恢复。'
   if (w.phase === 'won') return keys ? '通关成功！回车再玩一次。' : '通关成功！点「再玩一次」。'
+  if (w.phase === 'lost' && w.checkpoint) return '体力耗尽。' + (keys ? '回车从进度点重试。' : '点「从进度点重试」。')
   if (w.phase === 'lost') return keys ? '体力耗尽。回车重新挑战。' : '体力耗尽。点「重新挑战」。'
   // Announce changes of mode, not every tenth of a metre during ascent.
   if (p.flightTarget > 0) {
+    if (w.road && rayWarning(w)) return hint(w, game.cam.yaw, keys)
     const action = flightAction(p)
     return '骑乘星穗龙，' + (keys ? '空格' + action + '，J 风刃，E 降落。' :
       '摇杆移动，点「' + action + '」切换高度，点「降落」落地。')
@@ -3975,14 +5499,16 @@ function announcement(game) {
   return '沿水果向山顶红旗前进。'
 }
 function present(game) {
+  const label = game.selecting ? '选择关卡。第一关或终极难度。' :
+    (game.world.road ? '终极难度。按住加速跑或 Shift 加速。' : '第一关。') +
+    '摇杆或方向键移动，空格跳跃，J 攻击，E 骑乘。骑星穗龙后空格切换高度，E 降落。'
+  if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label', label)
   const note = announcement(game)
   if (live.textContent !== note) live.textContent = note
 }
 function run() {
   const { mount } = require('./runtime')
   const keyboard = !matchMedia('(pointer: coarse)').matches
-  if (!keyboard) canvas.setAttribute('aria-label',
-    '第一关。摇杆移动，向山顶红旗前进。攻击左前方的紫蛋可孵出星穗龙。点骑乘，蓝键起飞或切换高度，绿键降落，落地后再点下龙。')
   const hudCanvas = document.createElement('canvas')
   hudCanvas.getContext('2d', { willReadFrequently: true })
   const app = mount({
